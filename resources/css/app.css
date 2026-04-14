@@ -9,3 +9,153 @@
     --font-sans: 'Instrument Sans', ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji',
         'Segoe UI Symbol', 'Noto Color Emoji';
 }
+
+* {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+}
+
+body.login-body {
+    margin: 0;
+    height: 100vh;
+    overflow: hidden;
+    font-family: Arial, Helvetica, sans-serif;
+    background: #0a0a0a;
+}
+
+.login-wrapper {
+    width: 100%;
+    height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 20px 32px;
+    position: relative;
+    overflow: hidden;
+    background-image: url('C:\laragon\www\spoilytics\public\images\bg-biru.jpg');
+    background-size: cover;
+    background-position: center;
+    background-repeat: no-repeat;
+}
+
+.login-left {
+    width: 48%;
+    height: 100%;
+    position: relative;
+}
+
+.mini-logo {
+    width: 28px;
+    height: auto;
+    position: absolute;
+    top: 10px;
+    left: 10px;
+}
+
+.brand-text {
+    position: absolute;
+    left: 30px;
+    top: 50%;
+    transform: translateY(-50%);
+    color: #ffffff;
+    font-size: 64px;
+    line-height: 1;
+    font-weight: 800;
+    font-style: italic;
+    letter-spacing: 0.5px;
+}
+
+.login-card {
+    width: 440px;
+    height: 560px;
+    background: #f2f2f2;
+    border: 3px solid #25a8ff;
+    border-radius: 22px;
+    padding: 34px 20px 24px 20px;
+    margin-right: 36px;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-start;
+    flex-shrink: 0;
+}
+
+.login-logo-wrap {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    margin-bottom: 26px;
+    margin-top: 2px;
+}
+
+.login-logo {
+    width: 290px;
+    height: auto;
+}
+
+.login-form {
+    width: 100%;
+    padding: 0 8px;
+}
+
+.form-group {
+    margin-bottom: 18px;
+}
+
+.form-group label {
+    display: block;
+    font-size: 16px;
+    color: #111111;
+    margin-bottom: 8px;
+    font-weight: 400;
+}
+
+.form-group input {
+    width: 100%;
+    height: 42px;
+    border: none;
+    border-radius: 8px;
+    background: #d9d9d9;
+    padding: 0 12px;
+    font-size: 14px;
+    color: #111111;
+    outline: none;
+}
+
+.form-group input::placeholder {
+    color: #9a9a9a;
+}
+
+.remember-wrap {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 10px 0 18px;
+    font-size: 13px;
+    color: #222;
+}
+
+.remember-wrap input {
+    width: 14px;
+    height: 14px;
+    cursor: pointer;
+}
+
+.remember-wrap label {
+    cursor: pointer;
+}
+
+.login-btn {
+    width: 100%;
+    height: 44px;
+    margin-top: 8px;
+    border: none;
+    border-radius: 7px;
+    background: #0f6ee8;
+    color: #ffffff;
+    font-size: 18px;
+    font-weight: 800;
+    letter-spacing: 3px;
+    cursor: pointer;
+    transition: 0.2s ease-in-out;
+}
