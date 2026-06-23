@@ -545,19 +545,7 @@
         box-shadow: 0 30px 80px rgba(0,0,0,0.55), 0 0 60px rgba(21,101,192,0.18);
     }
 
-    /* Conic spin border */
-    .team-card::before {
-        content:'';
-        position:absolute; inset:-1px;
-        border-radius:22px;
-        background: conic-gradient(from 0deg, transparent 0deg, rgba(66,165,245,0.35) 60deg, rgba(0,180,216,0.15) 120deg, transparent 200deg, transparent 360deg);
-        animation: tc-spin 8s linear infinite;
-        z-index:-1;
-    }
-
-    .team-card:nth-child(2)::before { animation-delay: -4s; }
-
-    @keyframes tc-spin { to { transform:rotate(360deg); } }
+    /* Conic spin border removed per user request */
 
     /* Top gradient banner */
     .card-banner {
@@ -858,17 +846,17 @@
                     <div class="sensor-grid">
                         <div class="sensor-box">
                             <div class="sensor-label">Gas Amonia</div>
-                            <div><span class="sensor-val">4.22</span><span class="sensor-unit">ppm</span></div>
+                            <div><span class="sensor-val">{{ $latestSensor ? number_format($latestSensor->nh3_ppm, 2) : '--' }}</span><span class="sensor-unit">ppm</span></div>
                             <div class="sensor-sub">Batas &lt;35 ppm</div>
                         </div>
                         <div class="sensor-box">
                             <div class="sensor-label">Suhu</div>
-                            <div><span class="sensor-val">33.5</span><span class="sensor-unit">°C</span></div>
+                            <div><span class="sensor-val">{{ $latestSensor ? number_format($latestSensor->suhu_c, 1) : '--' }}</span><span class="sensor-unit">°C</span></div>
                             <div class="sensor-sub">Normal</div>
                         </div>
                         <div class="sensor-box">
                             <div class="sensor-label">Kelembaban</div>
-                            <div><span class="sensor-val">71.8</span><span class="sensor-unit">%</span></div>
+                            <div><span class="sensor-val">{{ $latestSensor ? number_format($latestSensor->kelembaban, 1) : '--' }}</span><span class="sensor-unit">%</span></div>
                             <div class="sensor-sub">Normal</div>
                         </div>
                     </div>
@@ -877,9 +865,20 @@
                         <canvas class="mini-cv" id="hero-chart"></canvas>
                     </div>
 
-                    <div class="card-status">
-                        <div class="live-dot"></div>
-                        Status Makanan : AMAN — Layak Dikonsumsi
+                    <div class="card-status" style="{{ $latestSensor && $latestSensor->status === 'danger' ? 'background: rgba(255,82,82,0.1); border-color: rgba(255,82,82,0.25); color: #FF5252;' : ($latestSensor && $latestSensor->status === 'warning' ? 'background: rgba(255,215,64,0.1); border-color: rgba(255,215,64,0.25); color: #FFD740;' : '') }}">
+                        <div class="live-dot" style="{{ $latestSensor && $latestSensor->status === 'danger' ? 'background: #FF5252; box-shadow: 0 0 8px #FF5252;' : ($latestSensor && $latestSensor->status === 'warning' ? 'background: #FFD740; box-shadow: 0 0 8px #FFD740;' : '') }}"></div>
+                        Status Makanan : 
+                        @if($latestSensor)
+                            @if($latestSensor->status === 'danger')
+                                BERBAHAYA — Tidak Layak Konsumsi
+                            @elseif($latestSensor->status === 'warning')
+                                WASPADA — Perlu Perhatian
+                            @else
+                                AMAN — Layak Dikonsumsi
+                            @endif
+                        @else
+                            Menunggu Data...
+                        @endif
                     </div>
                 </div>
             </div>
@@ -1086,13 +1085,13 @@
                     </div>
 
                     <div class="team-socials">
-                        <a href="#" class="social-btn" title="GitHub">
+                        <a href="https://github.com/ArtsLearning-" target="_blank" class="social-btn" title="GitHub">
                             <svg viewBox="0 0 24 24"><path d="M9 19c-5 1.5-5-2.5-7-3m14 6v-3.87a3.37 3.37 0 0 0-.94-2.61c3.14-.35 6.44-1.54 6.44-7A5.44 5.44 0 0 0 20 4.77 5.07 5.07 0 0 0 19.91 1S18.73.65 16 2.48a13.38 13.38 0 0 0-7 0C6.27.65 5.09 1 5.09 1A5.07 5.07 0 0 0 5 4.77a5.44 5.44 0 0 0-1.5 3.78c0 5.42 3.3 6.61 6.44 7A3.37 3.37 0 0 0 9 18.13V22"/></svg>
                         </a>
-                        <a href="#" class="social-btn" title="LinkedIn">
+                        <a href="https://www.linkedin.com/in/muhammad-arthur-putra-guntur-704247352/" target="_blank" class="social-btn" title="LinkedIn">
                             <svg viewBox="0 0 24 24"><path d="M16 8a6 6 0 0 1 6 6v7h-4v-7a2 2 0 0 0-2-2 2 2 0 0 0-2 2v7h-4v-7a6 6 0 0 1 6-6z"/><rect x="2" y="9" width="4" height="12"/><circle cx="4" cy="4" r="2"/></svg>
                         </a>
-                        <a href="#" class="social-btn" title="Instagram">
+                        <a href="https://www.instagram.com/mhdtur_kc/" target="_blank" class="social-btn" title="Instagram">
                             <svg viewBox="0 0 24 24"><rect x="2" y="2" width="20" height="20" rx="5" ry="5"/><path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z"/><line x1="17.5" y1="6.5" x2="17.51" y2="6.5"/></svg>
                         </a>
                     </div>

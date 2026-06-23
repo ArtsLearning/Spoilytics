@@ -703,7 +703,9 @@
 <!-- ══════════════ MOBILE TOP NAVBAR ══════════════ -->
 <div class="mobile-navbar">
     <div class="mob-logo">
-        <img src="{{ asset('images/logo_white.png') }}" alt="Spoilytics">
+        <a href="{{ route('landing') }}" style="display:block; text-decoration:none;">
+            <img src="{{ asset('images/logo_white.png') }}" alt="Spoilytics">
+        </a>
     </div>
 
     <!-- Dropdown trigger -->
@@ -793,10 +795,10 @@
 
 <!-- ══════════════ DESKTOP SIDEBAR ══════════════ -->
 <nav class="sidebar" id="sidebar">
-    <div class="sb-brand">
+    <a href="{{ route('landing') }}" class="sb-brand" style="text-decoration:none;">
         <img src="{{ asset('images/logo_white.png') }}" alt="SP">
         <span class="sb-brand-text">SPOILYTICS</span>
-    </div>
+    </a>
 
     <div class="sb-nav">
         <a href="#" class="sb-item active" onclick="showPage('dashboard',this); return false;">

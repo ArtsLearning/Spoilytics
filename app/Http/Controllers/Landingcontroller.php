@@ -16,6 +16,10 @@ class LandingController extends Controller
             return redirect()->route('dashboard');
         }
 
-        return view('landing');
+        $latestSensor = \Illuminate\Support\Facades\DB::table('sensor')
+            ->orderBy('tanggal_waktu', 'desc')
+            ->first();
+
+        return view('landing', compact('latestSensor'));
     }
 }

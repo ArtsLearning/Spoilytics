@@ -167,6 +167,30 @@
             margin-inline: auto;
         }
 
+        /* ── BACK BUTTON ── */
+        .btn-back {
+            position: absolute;
+            top: 24px; left: 24px;
+            display: inline-flex; align-items: center; gap: 6px;
+            padding: 8px 16px;
+            border-radius: 20px;
+            background: rgba(255,255,255,0.05);
+            border: 1px solid rgba(255,255,255,0.15);
+            color: rgba(255,255,255,0.7);
+            font-size: 0.85rem; font-weight: 600; text-decoration: none;
+            transition: all 0.25s var(--ease);
+            z-index: 100;
+        }
+        .btn-back svg {
+            width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round;
+        }
+        .btn-back:hover {
+            background: rgba(66,165,245,0.15);
+            border-color: rgba(66,165,245,0.3);
+            color: #fff;
+            transform: translateX(-3px);
+        }
+
         /* ════════════════════════════════
            RIGHT — CARD
         ════════════════════════════════ */
@@ -461,6 +485,12 @@
     <div id="particles"></div>
 
     <div class="wrapper">
+
+        <!-- BACK BUTTON -->
+        <a href="{{ route('landing') }}" class="btn-back" title="Kembali ke Beranda">
+            <svg viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6"/></svg>
+            Kembali
+        </a>
 
         <!-- BRAND -->
         <div class="brand">
