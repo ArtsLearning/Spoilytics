@@ -1,9 +1,10 @@
 <?php
-
-use Illuminate\Support\Facades\Route;
+use Illuminate\Support\Facades\Cache;
 use App\Http\Controllers\AuthController;
-use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\LandingController;
+use App\Http\Controllers\ProfileController;
+use App\Http\Controllers\SensorController;
+use Illuminate\Support\Facades\Route;
 
 /*
 |--------------------------------------------------------------------------
@@ -19,7 +20,7 @@ Route::get('/', [LandingController::class, 'index'])->name('landing');
 |--------------------------------------------------------------------------
 */
 Route::middleware('guest')->group(function () {
-    Route::get('/login',  [AuthController::class, 'showLogin'])->name('login');
+    Route::get('/login', [AuthController::class, 'showLogin'])->name('login');
     Route::post('/login', [AuthController::class, 'login'])->name('login.post');
 });
 
@@ -30,9 +31,15 @@ Route::middleware('guest')->group(function () {
 */
 Route::middleware('auth')->group(function () {
     Route::get('/dashboard', [AuthController::class, 'dashboard'])->name('dashboard');
-    Route::post('/logout',   [AuthController::class, 'logout'])->name('logout');
+    Route::post('/logout', [AuthController::class, 'logout'])->name('logout');
 
     // Profile update (AJAX)
     Route::post('/profile/username', [ProfileController::class, 'updateUsername'])->name('profile.username');
     Route::post('/profile/password', [ProfileController::class, 'updatePassword'])->name('profile.password');
+
+    // Sensor Start/Stop Controls
+    Route::post('/sensor/toggle', [SensorController::class, 'toggle'])->name('sensor.toggle');
+    Route::get('/sensor/status', [SensorController::class, 'getStatus'])->name('sensor.status'); // 🌟 Tetap pakai yang ini untuk AJAX polling
+    Route::get('/sensor/latest', [SensorController::class, 'getLatest'])->name('sensor.latest');
 });
+
