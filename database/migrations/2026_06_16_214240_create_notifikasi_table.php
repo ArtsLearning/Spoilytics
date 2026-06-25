@@ -12,7 +12,12 @@ return new class extends Migration
     {
         Schema::create('notifikasi', function (Blueprint $table) {
             $table->id();
-            $table->integer('sensor_id');
+
+            // Foreign key ke tabel sensor
+            $table->foreignId('sensor_id')
+                ->constrained('sensor')
+                ->cascadeOnDelete();
+
             $table->string('judul');
             $table->text('pesan');
             $table->string('kategori');
@@ -20,11 +25,11 @@ return new class extends Migration
             $table->timestamp('tanggal_waktu');
             $table->timestamps();
 
-            $table->foreign('sensor_id')->references('id')->on('sensor')->cascadeOnDelete();
             $table->index('kategori');
             $table->index('tanggal_waktu');
         });
 
+        // Generate notifikasi dari data sensor yang sudah ada
         if (Schema::hasTable('sensor')) {
             DB::table('sensor')
                 ->orderBy('id')
