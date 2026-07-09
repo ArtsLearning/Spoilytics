@@ -18,18 +18,18 @@
             --c-border:   rgba(66,165,245,0.18);
             --c-blue:     #1565C0;
             --c-bright:   #1976D2;
-            --c-sky:      #42A5F5;
+            --c-sky:      #81D4FA;
             --c-cyan:     #00B4D8;
             --c-green:    #00E676;
             --c-yellow:   #FFD740;
             --c-red:      #FF5252;
             --c-white:    #ffffff;
-            --c-text:     rgba(200,225,255,0.85);
-            --c-muted:    rgba(120,170,230,0.55);
+            --c-text:     #ffffff;
+            --c-muted:    #e0e0e0;
             --c-card-surface: rgba(255,255,255,0.50);
             --c-card-border:  rgba(13,71,161,0.14);
             --c-on-light:     #0f1f3d;
-            --c-muted-light:  rgba(15,31,61,0.55);
+            --c-muted-light:  #0f1f3d;
             --sb-width:   220px;
             --ease:       cubic-bezier(.4,0,.2,1);
             --radius:     16px;
@@ -276,7 +276,7 @@
         .chart-legend { display:flex; gap:12px; }
         .legend-item { display:flex; align-items:center; gap:5px; font-size:0.72rem; color:var(--c-muted-light); }
         .legend-dot { width:8px; height:8px; border-radius:50%; flex-shrink:0; }
-        canvas.chart { width:100% !important; height:130px !important; }
+        canvas.chart { width:100% !important; height:auto !important; }
 
         .table-card {
             background:var(--c-card-surface); backdrop-filter:blur(18px);
@@ -892,7 +892,7 @@
                 <div class="stat-change">Dalam batas normal &lt;80 ppm</div>
             </div>
             <div class="stat-card green">
-                <div class="stat-label">Suhu Ruangan</div>
+                <div class="stat-label">Suhu Makanan</div>
                 <div><span class="stat-value" id="val-temp">{{ $latestSensor->suhu_c ?? '-' }}</span><span class="stat-unit">°C</span></div>
                 <div class="stat-change">Optimal 30–35 °C</div>
             </div>
@@ -914,7 +914,9 @@
                     <div class="chart-title">Tren Gas Amonia (NH3)</div>
                     <div class="chart-legend">
                         <div class="legend-item"><div class="legend-dot" style="background:#42A5F5"></div>NH3</div>
-                        <div class="legend-item"><div class="legend-dot" style="background:#00E676"></div>Batas</div>
+                        <div class="legend-item"><div class="legend-dot" style="background:#00E676"></div>Aman</div>
+                        <div class="legend-item"><div class="legend-dot" style="background:#FFD740"></div>Waspada</div>
+                        <div class="legend-item"><div class="legend-dot" style="background:#FF5252"></div>Bahaya</div>
                     </div>
                 </div>
                 <canvas class="chart" id="chart-gas"></canvas>
@@ -981,7 +983,7 @@
                     $iconStroke = match ($notif->kategori) {
                         'bahaya' => '#FF5252',
                         'waspada' => '#FFD740',
-                        default => '#42A5F5',
+                        default => '#81D4FA',
                     };
                     $notifDate = \Carbon\Carbon::parse($notif->tanggal_waktu, config('app.timezone'))->format('d/m/Y H:i:s');
                 @endphp
@@ -1326,43 +1328,152 @@ function filterNotif(cat,el){
 /* ── Mini Charts ── */
 let renderCharts;
 (function(){
-    function sparkLine(id,datasets,n){
+    function sparkLine(id, datasets, n, opts = {}) {
         const cv=document.getElementById(id);if(!cv)return;
         const ctx=cv.getContext('2d');
-        const W=cv.offsetWidth||400,H=130;cv.width=W;cv.height=H;
-        const allV=datasets.flatMap(d=>d.data);
-        const mn=Math.min(...allV)*.9,mx=Math.max(...allV)*1.05;
-        const xp=i=>5+(i/(n-1))*(W-10);
-        const yp=v=>10+(1-(v-mn)/(mx-mn))*(H-20);
+        const topPad  = opts.xLabels ? 26 : 10;
+        const W=cv.offsetWidth||400,H=opts.xLabels ? 155 : 130;cv.width=W;cv.height=H;
+        const allV=datasets.filter(d=>!d.fixedY).flatMap(d=>d.data);
+        if (opts.yLabels)    allV.push(...opts.yLabels);
+        if (opts.leftLabels) allV.push(...opts.leftLabels);
+        const mn = opts.min !== undefined ? opts.min : Math.min(...allV)*.9;
+        const mx = opts.max !== undefined ? opts.max : Math.max(...allV)*1.05;
+        const leftPad  = opts.leftLabels ? 36 : 5;
+        const rightPad = opts.yLabels   ? 38 : 10;
+        const xp = i => leftPad + (n > 1 ? (i/(n-1)) : 0.5) * (W - leftPad - rightPad);
+        const yp = v  => topPad + (1-(v-mn)/(mx-mn)) * (H - topPad - 10);
+
+        /* vertical grid lines */
+        ctx.beginPath();
+        for (let i = 0; i < n; i++) {
+            ctx.moveTo(xp(i), topPad);
+            ctx.lineTo(xp(i), H - 10);
+        }
+        ctx.strokeStyle = 'rgba(15, 31, 61, 0.5)';
+        ctx.lineWidth   = 1;
+        ctx.stroke();
+
+        /* date/time labels above each grid line */
+        if (opts.xLabels && opts.xLabels.length) {
+            ctx.textAlign = 'center';
+            opts.xLabels.forEach((lbl, i) => {
+                if (i < n) {
+                    let datePart = '', timePart = '';
+                    if (typeof lbl === 'string' && lbl.includes(' ')) {
+                        const parts = lbl.split(' ');
+                        // date format: DD/MM/YYYY → show DD/MM/YY
+                        const dp = parts[0].split('/');
+                        datePart = dp.length >= 3 ? dp[0]+'/'+dp[1]+'/'+dp[2].slice(-2) : parts[0];
+                        timePart = parts[1].substring(0, 5);
+                    } else {
+                        timePart = String(lbl).substring(0, 5);
+                    }
+                    ctx.fillStyle = '#0f1f3d';
+                    ctx.font      = '700 7px sans-serif';
+                    ctx.fillText(datePart, xp(i), topPad - 11);
+                    ctx.fillStyle = '#0f1f3d';
+                    ctx.font      = '600 7px sans-serif';
+                    ctx.fillText(timePart, xp(i), topPad - 2);
+                }
+            });
+            ctx.textAlign = 'left';
+        }
+
+        /* datasets */
         for(const ds of datasets){
-            ctx.beginPath();ds.data.forEach((v,i)=>i?ctx.lineTo(xp(i),yp(v)):ctx.moveTo(xp(i),yp(v)));
+            ctx.beginPath();
+            if (ds.dashed) ctx.setLineDash([5,5]); else ctx.setLineDash([]);
+            if (ds.fixedY) {
+                /* draw a fixed horizontal line at the very bottom */
+                const fy = H - 12;
+                ctx.moveTo(xp(0), fy);
+                ctx.lineTo(xp(n-1), fy);
+            } else {
+                ds.data.forEach((v,i) => i ? ctx.lineTo(xp(i),yp(v)) : ctx.moveTo(xp(i),yp(v)));
+            }
             ctx.strokeStyle=ds.color;ctx.lineWidth=2.2;ctx.lineJoin='round';ctx.lineCap='round';
             ctx.shadowColor=ds.color;ctx.shadowBlur=8;ctx.stroke();ctx.shadowBlur=0;
-            ctx.lineTo(xp(n-1),H);ctx.lineTo(xp(0),H);ctx.closePath();
-            const gr=ctx.createLinearGradient(0,0,0,H);
-            gr.addColorStop(0,ds.color.replace('rgb','rgba').replace(')',',0.18)'));
-            gr.addColorStop(1,ds.color.replace('rgb','rgba').replace(')',',0)'));
-            ctx.fillStyle=gr;ctx.fill();
+            ctx.setLineDash([]);
+
+            if (!ds.fixedY && ds.fill !== false) {
+                ctx.lineTo(xp(n-1),H);ctx.lineTo(xp(0),H);ctx.closePath();
+                const gr=ctx.createLinearGradient(0,0,0,H);
+                gr.addColorStop(0,ds.color+'28');
+                gr.addColorStop(1,ds.color+'00');
+                ctx.fillStyle=gr;ctx.fill();
+            }
+            if (ds.label) {
+                ctx.fillStyle = ds.color;
+                ctx.font      = '700 10px sans-serif';
+                const labelY  = ds.fixedY ? H - 17 : Math.max(topPad + 12, yp(ds.data[0]) - 5);
+                ctx.fillText(ds.label, leftPad + 4, labelY);
+            }
+        }
+
+        /* right y-labels (humidity %) */
+        if (opts.yLabels) {
+            const rColor = opts.rightColor || '#00B4D8';
+            ctx.fillStyle  = rColor;
+            ctx.font       = '700 8.5px sans-serif';
+            ctx.textAlign  = 'right';
+            opts.yLabels.forEach(val => {
+                ctx.fillText(val + '%', W - 4, yp(val) + 3);
+            });
+            ctx.textAlign = 'left';
+        }
+
+        /* left y-labels (temperature °C) — evenly distributed so 0°=bottom, 50°=top */
+        if (opts.leftLabels) {
+            const lColor  = opts.leftColor || '#FFD740';
+            const lblList = opts.leftLabels; // [0, 10, 20, 30, 40, 50] ascending
+            ctx.fillStyle = lColor;
+            ctx.font      = '700 8.5px sans-serif';
+            ctx.textAlign = 'right';
+            const chartH  = H - topPad - 10;
+            const step    = chartH / (lblList.length - 1);
+            // idx=0 → bottom (highest pixY), idx=last → top (lowest pixY)
+            // clamp topmost label to topPad+12 so it doesn't overlap date/time labels
+            lblList.forEach((val, idx) => {
+                const rawY = H - 10 - idx * step + 3;
+                const pixY = Math.min(rawY, H - 10);   // not below bottom
+                const clampedY = Math.max(pixY, topPad + 12); // not above date labels
+                ctx.fillText(val + '°', leftPad - 3, clampedY);
+            });
+            ctx.textAlign = 'left';
         }
     }
-    
+
     renderCharts = function() {
-        const chartData = sensorData.slice(0, 8).reverse();
-        const nh3Data = chartData.map(r => r.nh3);
-        const tempData = chartData.map(r => r.temp);
-        const humData = chartData.map(r => r.hum);
-        const batasNh3 = chartData.map(() => 80);
-        const chartLength = chartData.length || 1;
+        const chartData   = sensorData.slice(0, 8).reverse();
+        const nh3Data     = chartData.map(r => r.nh3);
+        const tempData    = chartData.map(r => r.temp);
+        const humData     = chartData.map(r => r.hum);
+        const dateLabels  = chartData.map(r => r.date);
+        const batasWaspada = chartData.map(() => 10);
+        const batasBahaya  = chartData.map(() => 30);
+        const chartLength  = chartData.length || 1;
 
         sparkLine('chart-gas',[
-            {data: nh3Data.length ? nh3Data : [0], color:'#42A5F5'},
-            {data: batasNh3.length ? batasNh3 : [80], color:'#00E676'}
-        ], chartLength);
+            {data: nh3Data.length ? nh3Data : [0],           color:'#42A5F5'},
+            {data: batasWaspada.length ? batasWaspada : [10], color:'#FFD740', fill: false, label: '10 ppm'},
+            {data: batasBahaya.length  ? batasBahaya  : [30], color:'#FF5252', fill: false, label: '30 ppm'},
+            {data: [0], color:'#00E676', fill: false, fixedY: true, label: '0 ppm'}
+        ], chartLength, { xLabels: dateLabels, min: 0, max: 50 });
 
+        // Scale temp data: multiply by 2 so 50°C=100 (fills full chart height)
+        // This makes temp 30°C → 60 on scale, aligning with the 30° label in even distribution
+        const tempDataScaled = tempData.map(v => Math.min(v * 2, 100));
         sparkLine('chart-temp',[
-            {data: tempData.length ? tempData : [0], color:'#FFD740'},
-            {data: humData.length ? humData : [0], color:'#00B4D8'}
-        ], chartLength);
+            {data: tempDataScaled.length ? tempDataScaled : [0], color:'#FFD740'},
+            {data: humData.length  ? humData  : [0], color:'#00B4D8', dashed: true, fill: false}
+        ], chartLength, {
+            leftLabels: [0, 10, 20, 30, 40, 50],
+            leftColor:  '#FFD740',
+            yLabels:    [0, 25, 50, 75, 100],
+            rightColor: '#00B4D8',
+            min: 0, max: 100,
+            xLabels: dateLabels
+        });
     };
 
     renderCharts();
