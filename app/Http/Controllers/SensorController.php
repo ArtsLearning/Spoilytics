@@ -102,4 +102,18 @@ class SensorController extends Controller
             'message' => 'No sensor data found.',
         ], 404);
     }
+
+    /**
+     * Reset the sensor monitoring status in cache.
+     */
+    public function reset(): JsonResponse
+    {
+        Cache::forever('sensor_status', 'inactive');
+
+        return response()->json([
+            'success' => true,
+            'status' => 'inactive',
+            'message' => 'Sensor cache reset to inactive.',
+        ]);
+    }
 }
