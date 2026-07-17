@@ -39,6 +39,7 @@ Route::middleware('auth')->group(function () {
 
     // Sensor Start/Stop Controls
     Route::post('/sensor/toggle', [SensorController::class, 'toggle'])->name('sensor.toggle');
+    Route::post('/sensor/reset', [SensorController::class, 'reset'])->name('sensor.reset');
     Route::get('/sensor/status', [SensorController::class, 'getStatus'])->name('sensor.status'); // 🌟 Tetap pakai yang ini untuk AJAX polling
     Route::get('/sensor/latest', [SensorController::class, 'getLatest'])->name('sensor.latest');
 });

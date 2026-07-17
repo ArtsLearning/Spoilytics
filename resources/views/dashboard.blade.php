@@ -848,7 +848,7 @@
             <div>
                 <div class="page-title">Food Monitoring</div>
                 <div class="page-sub">Real-time sensor analytics &amp; monitoring</div>
-                <div style="margin-top: 14px;">
+                <div style="margin-top: 14px; display: flex; align-items: center; gap: 10px;">
                     <button id="btn-toggle-monitor" class="monitor-btn-large {{ $sensorStatus === 'active' ? 'active' : 'inactive' }}" onclick="toggleMonitor()" {{ $sensorStatus === 'active' ? 'disabled' : '' }}>
                         <span class="monitor-dot"></span>
                         <span class="monitor-btn-text">
@@ -858,6 +858,9 @@
                                 MULAI MONITORING MAKANAN
                             @endif
                         </span>
+                    </button>
+                    <button id="btn-reset-cache" class="btn" style="height: 48px; border-radius: 50px; background-color: transparent; color: #aaa; border: 1px solid #555; padding: 0 20px; font-weight: 600; letter-spacing: 1px; font-size: 13px;" onclick="resetCache()" title="Reset Status Scanner jika tersangkut/stuck">
+                        RESET ↺
                     </button>
                 </div>
             </div>
@@ -1669,6 +1672,41 @@ function fetchLatestSensorData() {
         }
     })
     .catch(err => console.error("Gagal memperbarui komponen dashboard:", err));
+}
+
+function resetCache() {
+    if (!confirm('Apakah Anda yakin ingin mereset status scanner? Gunakan ini hanya jika pemindaian tersangkut (stuck).')) return;
+    
+    fetch('/sensor/reset', {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+            'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content
+        }
+    })
+    .then(r => r.json())
+    .then(d => {
+        if (d.success) {
+            if (intervalCek) {
+                clearInterval(intervalCek);
+                intervalCek = null;
+            }
+            const btn = document.getElementById('btn-toggle-monitor');
+            if (btn) {
+                btn.disabled = false;
+                btn.className = 'monitor-btn-large inactive';
+                const textEl = btn.querySelector('.monitor-btn-text');
+                if (textEl) textEl.textContent = 'MULAI MONITORING MAKANAN';
+            }
+            alert('Status scanner berhasil direset!');
+        } else {
+            alert('Gagal mereset status scanner: ' + (d.message || 'Unknown error'));
+        }
+    })
+    .catch(err => {
+        console.error(err);
+        alert('Terjadi kesalahan saat mereset status scanner.');
+    });
 }
 </script>
 </body>
