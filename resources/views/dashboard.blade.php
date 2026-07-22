@@ -1452,16 +1452,16 @@ let renderCharts;
         const tempData    = chartData.map(r => r.temp);
         const humData     = chartData.map(r => r.hum);
         const dateLabels  = chartData.map(r => r.date);
-        const batasWaspada = chartData.map(() => 10);
-        const batasBahaya  = chartData.map(() => 30);
+        const batasWaspada = chartData.map(() => 45);
+        const batasBahaya  = chartData.map(() => 80);
         const chartLength  = chartData.length || 1;
 
         sparkLine('chart-gas',[
             {data: nh3Data.length ? nh3Data : [0],           color:'#42A5F5'},
-            {data: batasWaspada.length ? batasWaspada : [10], color:'#FFD740', fill: false, label: '10 ppm'},
-            {data: batasBahaya.length  ? batasBahaya  : [30], color:'#FF5252', fill: false, label: '30 ppm'},
+            {data: batasWaspada.length ? batasWaspada : [45], color:'#FFD740', fill: false, label: '45 ppm'},
+            {data: batasBahaya.length  ? batasBahaya  : [80], color:'#FF5252', fill: false, label: '80 ppm'},
             {data: [0], color:'#00E676', fill: false, fixedY: true, label: '0 ppm'}
-        ], chartLength, { xLabels: dateLabels, min: 0, max: 50 });
+        ], chartLength, { xLabels: dateLabels, min: 0, max: 100 });
 
         // Scale temp data: multiply by 2 so 50°C=100 (fills full chart height)
         // This makes temp 30°C → 60 on scale, aligning with the 30° label in even distribution
