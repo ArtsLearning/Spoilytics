@@ -657,18 +657,20 @@
         @keyframes pulse-dot { 0% { transform: scale(0.9); opacity: 0.6; } 50% { transform: scale(1.1); opacity: 1; } 100% { transform: scale(0.9); opacity: 0.6; } }
         
         /* Popup Alert */
-        .monitoring-popup { position: fixed; top: 24px; right: 24px; background: linear-gradient(135deg, rgba(13, 71, 161, 0.95), rgba(21, 101, 192, 0.95)); border: 1px solid rgba(66, 165, 245, 0.35); border-radius: 12px; padding: 16px 20px; display: flex; align-items: center; gap: 14px; box-shadow: 0 10px 40px rgba(0,0,0,0.5), 0 0 20px rgba(21,101,192,0.2); z-index: 9999; transform: translateY(-100px); opacity: 0; transition: all 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275); pointer-events: none; }
-        .monitoring-popup.show { transform: translateY(0); opacity: 1; pointer-events: auto; }
-        .monitoring-popup .popup-icon { width: 32px; height: 32px; border-radius: 50%; background: rgba(0, 230, 118, 0.2); border: 1px solid var(--c-green); color: var(--c-green); display: flex; align-items: center; justify-content: center; font-weight: bold; font-size: 1.1rem; }
-        .monitoring-popup .popup-title { font-family: 'Barlow Condensed', sans-serif; font-weight: 800; color: var(--c-white); font-size: 1rem; letter-spacing: 0.05em; }
-        .monitoring-popup .popup-desc { font-size: 0.78rem; color: var(--c-text); margin-top: 2px; }
     </style>
 </head>
 <body>
 
 @php
     $sensorRows = \Illuminate\Support\Facades\DB::table('sensor')
+        ->select('sensor.*')
+        ->addSelect(['status_penanganan' => \Illuminate\Support\Facades\DB::table('tindak_lanjut_sensor')
+            ->select('status_penanganan')
+            ->whereColumn('sensor_id', 'sensor.id')
+            ->latest('id')
+            ->limit(1)])
         ->orderBy('tanggal_waktu', 'desc')
+        ->orderByDesc('id')
         ->get();
 
     $latestSensor = $sensorRows->first();
@@ -679,11 +681,13 @@
 
     $sensorJson = $sensorRows->map(function ($row) {
         return [
+            'id' => (int) $row->id,
             'date' => \Carbon\Carbon::parse($row->tanggal_waktu, config('app.timezone'))->format('d/m/Y H:i:s'),
             'nh3' => (float) $row->nh3_ppm,
             'temp' => (float) $row->suhu_c,
             'hum' => (float) $row->kelembaban,
             'status' => $row->status,
+            'status_penanganan' => $row->status_penanganan ?? 'belum_dicatat',
         ];
     })->values();
 
@@ -873,17 +877,20 @@
                 @php
                     if (($latestSensor->status ?? 'normal') === 'danger') {
                         $statusLabel = 'BAHAYA';
-                        $statusDesc = 'Kadar Gas Berbahaya, Makanan Tidak Layak Dikonsumsi';
+                        $statusDesc = 'Pisahkan makanan dan jangan dikonsumsi';
                     } elseif (($latestSensor->status ?? 'normal') === 'warning') {
                         $statusLabel = 'WASPADA';
                         $statusDesc = 'Kadar Gas Mulai Meningkat, Perlu Pemeriksaan';
+                    } elseif (($latestSensor->status ?? null) === 'normal') {
+                        $statusLabel = 'NORMAL (SENSOR)';
+                        $statusDesc = 'Tidak ada peringatan perangkat; bukan jaminan pangan aman';
                     } else {
-                        $statusLabel = 'AMAN';
-                        $statusDesc = 'Kadar Gas Normal, Makanan Layak Dikonsumsi';
+                        $statusLabel = 'BELUM DIKETAHUI';
+                        $statusDesc = 'Periksa hasil pembacaan sensor';
                     }
                 @endphp
 
-                <b>STATUS MAKANAN : {{ $statusLabel }}</b> — {{ $statusDesc }}
+                <b>STATUS SENSOR : {{ $statusLabel }}</b> — {{ $statusDesc }}
             </div>
             <div class="status-time" id="status-time">--/--/---- --:--</div>
         </div>
@@ -892,12 +899,12 @@
             <div class="stat-card">
                 <div class="stat-label">Gas Amonia / NH3</div>
                 <div><span class="stat-value" id="val-nh3">{{ $latestSensor->nh3_ppm ?? '-' }}</span><span class="stat-unit">ppm</span></div>
-                <div class="stat-change">Dalam batas normal &lt;80 ppm</div>
+                <div class="stat-change">Indikator sensor; bukan batas aman pangan WHO</div>
             </div>
             <div class="stat-card green">
-                <div class="stat-label">Suhu Makanan</div>
+                <div class="stat-label">Suhu Sensor</div>
                 <div><span class="stat-value" id="val-temp">{{ $latestSensor->suhu_c ?? '-' }}</span><span class="stat-unit">°C</span></div>
-                <div class="stat-change">Optimal 30–35 °C</div>
+                <div class="stat-change">Bukan otomatis suhu inti pangan; verifikasi dengan termometer pangan</div>
             </div>
             <div class="stat-card">
                 <div class="stat-label">Kelembaban</div>
@@ -917,7 +924,7 @@
                     <div class="chart-title">Tren Gas Amonia (NH3)</div>
                     <div class="chart-legend">
                         <div class="legend-item"><div class="legend-dot" style="background:#42A5F5"></div>NH3</div>
-                        <div class="legend-item"><div class="legend-dot" style="background:#00E676"></div>Aman</div>
+                        <div class="legend-item"><div class="legend-dot" style="background:#00E676"></div>Normal (sensor)</div>
                         <div class="legend-item"><div class="legend-dot" style="background:#FFD740"></div>Waspada</div>
                         <div class="legend-item"><div class="legend-dot" style="background:#FF5252"></div>Bahaya</div>
                     </div>
@@ -1042,7 +1049,7 @@
                 </div>
                 <div class="sensor-filter-dropdown" id="sensor-filter-dropdown">
                     <div class="filter-opt active" onclick="setSensorStatusFilter('semua', 'Filter', this)">Semua Status</div>
-                    <div class="filter-opt" onclick="setSensorStatusFilter('normal', 'Aman', this)">● Normal / Aman</div>
+                    <div class="filter-opt" onclick="setSensorStatusFilter('normal', 'Normal', this)">● Normal (sensor)</div>
                     <div class="filter-opt" onclick="setSensorStatusFilter('warning', 'Waspada', this)">⚠ Waspada</div>
                     <div class="filter-opt" onclick="setSensorStatusFilter('danger', 'Bahaya', this)">✕ Bahaya</div>
                 </div>
@@ -1051,7 +1058,7 @@
 
         <div class="table-card" style="overflow-x:auto">
             <table>
-                <thead><tr><th>#</th><th>Tanggal &amp; Waktu</th><th>NH3</th><th>Suhu</th><th>Kelembaban</th><th>Status</th></tr></thead>
+                <thead><tr><th>#</th><th>Tanggal &amp; Waktu</th><th>NH3</th><th>Suhu</th><th>Kelembaban</th><th>Status</th><th>Tindak lanjut</th></tr></thead>
                 <tbody id="sensor-table"></tbody>
             </table>
         </div>
@@ -1129,13 +1136,7 @@
 </div>
 
 <!-- MONITORING SUCCESS POPUP -->
-<div id="monitoring-popup" class="monitoring-popup">
-    <div class="popup-icon">✓</div>
-    <div class="popup-content">
-        <div class="popup-title">Monitoring Berhasil</div>
-        <div class="popup-desc">Data sensor terbaru telah diterima dan diperbarui.</div>
-    </div>
-</div>
+@include('sensor.follow-up')
 
 <script>
 /* ── Wave canvas ── */
@@ -1226,11 +1227,32 @@ function showPage(id, el){
 
 /* ── Sensor data dari database ── */
 const sensorData = @json($sensorJson);
+const followUpLabels = {
+    belum_dicatat: 'Belum dicatat',
+    dalam_penanganan: 'Dalam penanganan',
+    selesai: 'Selesai',
+};
+
+document.getElementById('sensor-table').addEventListener('click', event => {
+    const button = event.target.closest('[data-follow-up-id]');
+    if (!button) return;
+
+    const reading = sensorData.find(row => row.id === Number(button.dataset.followUpId));
+    if (reading) document.dispatchEvent(new CustomEvent('sensor:follow-up', { detail: { reading, trigger: button } }));
+});
+
+document.addEventListener('sensor:follow-up-saved', ({ detail }) => {
+    const reading = sensorData.find(row => row.id === detail.id);
+    if (reading) reading.status_penanganan = detail.status;
+    const button = document.querySelector(`[data-follow-up-id="${detail.id}"]`);
+    if (button) button.textContent = followUpLabels[detail.status];
+});
 
 function statusBadge(s){
     if(s==='normal') return '<span class="badge normal">● NORMAL</span>';
     if(s==='warning') return '<span class="badge warning">⚠ WASPADA</span>';
-    return '<span class="badge danger">✕ BAHAYA</span>';
+    if(s==='danger') return '<span class="badge danger">✕ BAHAYA</span>';
+    return '<span class="badge warning">BELUM DIKETAHUI</span>';
 }
 
 function renderTables(data){
@@ -1258,6 +1280,7 @@ function renderTables(data){
                 <td>${r.temp}°C</td>
                 <td>${r.hum}%</td>
                 <td>${statusBadge(r.status)}</td>
+                <td><button type="button" class="follow-up-link" data-follow-up-id="${r.id}" aria-haspopup="dialog" aria-controls="sensor-follow-up">${followUpLabels[r.status_penanganan] ?? followUpLabels.belum_dicatat}</button></td>
             </tr>`
         ).join('');
     }
@@ -1548,130 +1571,109 @@ function resetStrength(){
 // ==========================================
 // KODE MONITORING SENSOR SINKRON HARDWARE
 // ==========================================
-let intervalCek = null; 
+let monitorTimer;
+let monitorAttempt = 0;
 
-function toggleMonitor() {
-    const btn = document.getElementById('btn-toggle-monitor');
-    const textEl = btn.querySelector('.monitor-btn-text');
-    if (!btn) return;
-    
-    // Kunci tombol saat pemindaian dimulai agar tidak bisa diklik dobel
-    btn.disabled = true;
-    btn.className = 'monitor-btn-large active';
-    textEl.textContent = 'MEMINDAI MAKANAN...';
-    
-    // 1. Kirim instruksi ke backend Laravel untuk diteruskan ke MQTT (START)
-    fetch('/sensor/toggle', {
-        method: 'POST',
-        headers: {
-            'Content-Type': 'application/json',
-            'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content
-        },
-        body: JSON.stringify({ status: 'active' })
-    })
-    .then(r => r.json())
-    .then(d => {
-        if (!d.success) {
-            throw new Error(d.message || 'Gagal memulai monitoring.');
-        }
-        
-        console.log("Sensor aktif di backend. Mulai polling status cache...");
-        
-        // Bersihkan interval lama jika masih menggantung
-        if (intervalCek) clearInterval(intervalCek); 
-        
-        // 2. POLLING REAL-TIME: Cek status cache di server setiap 1.5 detik
-        intervalCek = setInterval(() => {
-            fetch('/sensor/status')
-                .then(response => response.json())
-                .then(cacheData => {
-                    console.log("Status cache saat ini:", cacheData.status);
-                    
-                    // Jika MqttSubscriber di Laravel sudah mengubah cache menjadi 'inactive'
-                    // Artinya hardware Arduino sudah sukses mengirimkan data terbaru ke database
-                    if (cacheData.status === 'inactive') {
-                        clearInterval(intervalCek); // Hentikan polling AJAX
-                        intervalCek = null;
-                        
-                        // Kembalikan tombol ke keadaan semula (Hijau / Inactive)
-                        btn.disabled = false;
-                        btn.className = 'monitor-btn-large inactive';
-                        textEl.textContent = 'MULAI MONITORING MAKANAN';
-                        
-                        // Ambil data terbaru dari database dan update visual dashboard secara instan
-                        fetchLatestSensorData();
-                    }
-                })
-                .catch(err => console.log("Gagal mengambil status cache:", err));
-        }, 1500);
-    })
-    .catch(err => {
-        // Jika gagal konek ke backend/MQTT, kembalikan tombol ke normal
-        btn.disabled = false;
-        btn.className = 'monitor-btn-large inactive';
-        textEl.textContent = 'MULAI MONITORING MAKANAN';
-        console.error(err);
-        alert("Gagal memproses pemindaian: " + err.message);
-    });
+function setMonitorButton(active) {
+    const button = document.getElementById('btn-toggle-monitor');
+    button.disabled = active;
+    button.className = 'monitor-btn-large ' + (active ? 'active' : 'inactive');
+    button.querySelector('.monitor-btn-text').textContent = active ? 'MEMINDAI MAKANAN...' : 'MULAI MONITORING MAKANAN';
 }
 
-function fetchLatestSensorData() {
-    fetch('/sensor/latest')
-    .then(r => r.json())
-    .then(res => {
-        if (res.success && res.data) {
-            const data = res.data;
-            
-            // 1. Update text angka pada card sensor
-            document.getElementById('val-nh3').textContent = data.nh3;
-            document.getElementById('val-temp').textContent = data.temp;
-            document.getElementById('val-hum').textContent = data.hum;
-            
-            // 2. Update teks status makanan di panel atas
-            let label = 'AMAN', desc = 'Kadar Gas Normal, Makanan Layak Dikonsumsi';
-            if (data.status === 'danger') {
-                label = 'BAHAYA';
-                desc = 'Kadar Gas Berbahaya, Makanan Tidak Layak Dikonsumsi';
-            } else if (data.status === 'warning') {
-                label = 'WASPADA';
-                desc = 'Kadar Gas Mulai Meningkat, Perlu Pemeriksaan';
-            }
-            document.getElementById('status-food-text').innerHTML = `<b>STATUS MAKANAN : ${label}</b> — ${desc}`;
-            
-            // 3. Update warna lingkaran kedip status makanan
-            const dot = document.querySelector('.status-dot');
-            if (dot) {
-                if (data.status === 'danger') {
-                    dot.style.background = 'var(--c-red)';
-                    dot.style.boxShadow = '0 0 8px var(--c-red)';
-                } else if (data.status === 'warning') {
-                    dot.style.background = 'var(--c-yellow)';
-                    dot.style.boxShadow = '0 0 8px var(--c-yellow)';
-                } else {
-                    dot.style.background = 'var(--c-green)';
-                    dot.style.boxShadow = '0 0 8px var(--c-green)';
+async function toggleMonitor() {
+    const attempt = ++monitorAttempt;
+    const reset = document.getElementById('btn-reset-cache');
+    setMonitorButton(true);
+    reset.disabled = true;
+
+    try {
+        const response = await fetch(@js(route('sensor.toggle', [], false)), {
+            method: 'POST',
+            headers: {
+                'Accept': 'application/json',
+                'Content-Type': 'application/json',
+                'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content,
+            },
+            body: JSON.stringify({ status: 'active' }),
+        });
+        const result = await response.json();
+        if (!result.success || !result.scan_id) throw new Error(result.message || 'Gagal memulai monitoring.');
+
+        const poll = async () => {
+            if (attempt !== monitorAttempt) return;
+
+            try {
+                const response = await fetch(@js(route('sensor.status', [], false)) + '?scan_id=' + encodeURIComponent(result.scan_id), {
+                    headers: { Accept: 'application/json' },
+                });
+                if (!response.ok) throw new Error('Status pemindaian tidak dapat dimuat.');
+                const status = await response.json();
+                if (attempt !== monitorAttempt) return;
+
+                if (status.status === 'active' && Date.now() < deadline) {
+                    monitorTimer = setTimeout(poll, 1500);
+                    return;
+                }
+
+                if (status.sensor_id) {
+                    await fetchLatestSensorData(status.sensor_id, attempt);
+                } else if (status.status === 'active') {
+                    alert('Hasil belum diterima. Periksa perangkat sensor atau gunakan Reset sebelum memindai ulang.');
+                }
+                if (attempt === monitorAttempt) setMonitorButton(false);
+            } catch (error) {
+                if (attempt === monitorAttempt && Date.now() < deadline) {
+                    monitorTimer = setTimeout(poll, 1500);
+                } else if (attempt === monitorAttempt) {
+                    setMonitorButton(false);
+                    alert('Tidak dapat memuat hasil deteksi. Periksa riwayat data sensor.');
                 }
             }
-            
-            // 4. Masukkan data ke tabel log dan perbarui grafiknya secara instan
-            if (typeof sensorData !== 'undefined') {
-                sensorData.unshift(data);
-                renderTables(sensorData);
-            }
-            
-            if (typeof renderCharts === 'function') {
-                renderCharts();
-            }
-            
-            // 5. Munculkan popup sukses melayang di pojok kanan bawah
-            const popup = document.getElementById('monitoring-popup');
-            if (popup) {
-                popup.classList.add('show');
-                setTimeout(() => { popup.classList.remove('show'); }, 4000);
-            }
-        }
-    })
-    .catch(err => console.error("Gagal memperbarui komponen dashboard:", err));
+        };
+
+        const deadline = Date.now() + 120000;
+        monitorTimer = setTimeout(poll, 1500);
+    } catch (error) {
+        setMonitorButton(false);
+        alert('Gagal memproses pemindaian: ' + error.message);
+    } finally {
+        reset.disabled = false;
+    }
+}
+
+async function fetchLatestSensorData(sensorId, attempt) {
+    const response = await fetch(@js(route('sensor.latest', [], false)) + '?id=' + encodeURIComponent(sensorId), {
+        headers: { Accept: 'application/json' },
+    });
+    if (!response.ok) throw new Error('Hasil deteksi tidak dapat dimuat.');
+    const { data } = await response.json();
+    if (attempt !== monitorAttempt || data.id !== Number(sensorId)) return;
+
+    document.getElementById('val-nh3').textContent = data.nh3;
+    document.getElementById('val-temp').textContent = data.temp;
+    document.getElementById('val-hum').textContent = data.hum;
+
+    const summaries = {
+        normal: ['NORMAL (SENSOR)', 'Tidak ada peringatan perangkat; bukan jaminan pangan aman', 'var(--c-green)'],
+        warning: ['WASPADA', 'Kadar Gas Mulai Meningkat, Perlu Pemeriksaan', 'var(--c-yellow)'],
+        danger: ['BAHAYA', 'Pisahkan makanan dan jangan dikonsumsi', 'var(--c-red)'],
+    };
+    const [label, description, color] = summaries[data.status] ?? ['BELUM DIKETAHUI', 'Periksa hasil pembacaan sensor', 'var(--c-yellow)'];
+    document.getElementById('status-food-text').innerHTML = `<b>STATUS SENSOR : ${label}</b> ? ${description}`;
+    const dot = document.querySelector('.status-dot');
+    dot.style.background = color;
+    dot.style.boxShadow = `0 0 8px ${color}`;
+
+    if (!sensorData.some(row => row.id === data.id)) {
+        sensorData.unshift({ ...data, status_penanganan: 'belum_dicatat' });
+    }
+    filterSensorData();
+    renderCharts();
+    setMonitorButton(false);
+    document.dispatchEvent(new CustomEvent('sensor:follow-up', {
+        detail: { reading: data, trigger: document.getElementById('btn-toggle-monitor'), fresh: true },
+    }));
 }
 
 function resetCache() {
@@ -1687,17 +1689,9 @@ function resetCache() {
     .then(r => r.json())
     .then(d => {
         if (d.success) {
-            if (intervalCek) {
-                clearInterval(intervalCek);
-                intervalCek = null;
-            }
-            const btn = document.getElementById('btn-toggle-monitor');
-            if (btn) {
-                btn.disabled = false;
-                btn.className = 'monitor-btn-large inactive';
-                const textEl = btn.querySelector('.monitor-btn-text');
-                if (textEl) textEl.textContent = 'MULAI MONITORING MAKANAN';
-            }
+            monitorAttempt++;
+            clearTimeout(monitorTimer);
+            setMonitorButton(false);
             alert('Status scanner berhasil direset!');
         } else {
             alert('Gagal mereset status scanner: ' + (d.message || 'Unknown error'));

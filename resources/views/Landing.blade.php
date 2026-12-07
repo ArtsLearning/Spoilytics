@@ -873,8 +873,10 @@
                                 BERBAHAYA — Tidak Layak Konsumsi
                             @elseif($latestSensor->status === 'warning')
                                 WASPADA — Perlu Perhatian
+                            @elseif($latestSensor->status === 'normal')
+                                AMAN — Pembacaan Sensor Normal
                             @else
-                                AMAN — Layak Dikonsumsi
+                                BELUM DIKETAHUI — Periksa Hasil Sensor
                             @endif
                         @else
                             Menunggu Data...

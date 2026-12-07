@@ -7,6 +7,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use PhpMqtt\Client\ConnectionSettings;
 use PhpMqtt\Client\MqttClient;
 
@@ -15,9 +16,20 @@ class SensorController extends Controller
     /**
      * Get the current sensor status from cache.
      */
-    public function getStatus(): JsonResponse
+    public function getStatus(Request $request): JsonResponse
     {
+        $scanId = $request->validate(['scan_id' => ['sometimes', 'required', 'uuid']])['scan_id'] ?? null;
         $status = Cache::get('sensor_status', 'inactive');
+
+        if ($scanId !== null) {
+            $isPending = $status === 'active' && Cache::get('sensor_scan_id') === $scanId;
+            $sensorId = Cache::get('sensor_scan_result:'.$scanId);
+
+            return response()->json([
+                'status' => $sensorId === null && $isPending ? 'active' : 'inactive',
+                'sensor_id' => $sensorId,
+            ]);
+        }
 
         return response()->json([
             'status' => $status,
@@ -56,14 +68,41 @@ class SensorController extends Controller
                 ->setKeepAliveInterval(60);
 
             $mqtt->connect($connectionSettings, true);
-            $mqtt->publish($topic, $command, 0);
-            $mqtt->disconnect();
+            try {
+                $scanId = Cache::lock('sensor_scan_lock', 30)->block(5, function () use ($mqtt, $topic, $command, $status) {
+                    if ($status === 'inactive') {
+                        $mqtt->publish($topic, $command, 0);
+                        $this->clearScan();
 
-            Cache::forever('sensor_status', $status);
+                        return null;
+                    }
+
+                    if (Cache::get('sensor_status') === 'active') {
+                        throw new \RuntimeException('Pemindaian lain sedang berlangsung.');
+                    }
+
+                    $scanId = (string) Str::uuid();
+                    Cache::forever('sensor_scan_id', $scanId);
+                    Cache::forever('sensor_status', 'active');
+
+                    try {
+                        $mqtt->publish($topic, $command, 0);
+                    } catch (\Exception $e) {
+                        $this->clearScan();
+
+                        throw $e;
+                    }
+
+                    return $scanId;
+                });
+            } finally {
+                $mqtt->disconnect();
+            }
 
             return response()->json([
                 'success' => true,
                 'status' => $status,
+                'scan_id' => $scanId,
                 'message' => "Sensor monitoring {$status} and command {$command} published.",
             ]);
         } catch (\Exception $e) {
@@ -71,23 +110,27 @@ class SensorController extends Controller
             return response()->json([
                 'success' => false,
                 'message' => 'Gagal mempublikasikan ke MQTT: '.$e->getMessage(),
-            ], 200); 
+            ], 200);
         }
     }
 
     /**
      * Get the latest sensor reading.
      */
-    public function getLatest(): JsonResponse
+    public function getLatest(Request $request): JsonResponse
     {
+        $sensorId = $request->validate(['id' => ['sometimes', 'required', 'integer', 'min:1']])['id'] ?? null;
         $latest = DB::table('sensor')
+            ->when($sensorId !== null, fn ($query) => $query->where('id', $sensorId))
             ->orderBy('tanggal_waktu', 'desc')
+            ->orderBy('id', 'desc')
             ->first();
 
         if ($latest) {
             return response()->json([
                 'success' => true,
                 'data' => [
+                    'id' => (int) $latest->id,
                     'date' => Carbon::parse($latest->tanggal_waktu, config('app.timezone'))->format('d/m/Y H:i:s'),
                     'nh3' => (float) $latest->nh3_ppm,
                     'temp' => (float) $latest->suhu_c,
@@ -108,12 +151,18 @@ class SensorController extends Controller
      */
     public function reset(): JsonResponse
     {
-        Cache::forever('sensor_status', 'inactive');
+        Cache::lock('sensor_scan_lock', 30)->block(5, fn () => $this->clearScan());
 
         return response()->json([
             'success' => true,
             'status' => 'inactive',
             'message' => 'Sensor cache reset to inactive.',
         ]);
+    }
+
+    private function clearScan(): void
+    {
+        Cache::forever('sensor_status', 'inactive');
+        Cache::forget('sensor_scan_id');
     }
 }

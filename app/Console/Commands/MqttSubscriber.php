@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Services\NotifikasiService;
+use App\Services\SensorRecommendation;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -46,6 +47,7 @@ class MqttSubscriber extends Command
             $this->info('Menunggu data sensor...');
 
             $mqtt->subscribe($topic, function (string $topic, string $message) {
+                $scanId = Cache::get('sensor_scan_id');
                 if (Cache::get('sensor_status', 'inactive') !== 'active') {
                     $this->warn('Data masuk diabaikan karena status sensor NONAKTIF.');
 
@@ -67,7 +69,7 @@ class MqttSubscriber extends Command
                 $nh3 = $data['nh3'] ?? null;
                 $suhu = $data['suhu'] ?? null;
                 $kelembaban = $data['kelembaban'] ?? null;
-                $status = $data['status'] ?? 'normal';
+                $status = SensorRecommendation::normalizeStatus($data['status'] ?? null);
 
                 if ($nh3 === null || $suhu === null || $kelembaban === null) {
                     $this->error('Data tidak lengkap. Wajib ada nh3, suhu, kelembaban.');
@@ -75,43 +77,42 @@ class MqttSubscriber extends Command
                     return;
                 }
 
-                $status = strtolower($status);
+                if ($status === 'unknown') {
+                    $this->error('Status sensor tidak dikenal. Menunggu pembacaan yang valid.');
 
-                if ($status === 'aman') {
-                    $status = 'normal';
-                } elseif ($status === 'waspada') {
-                    $status = 'warning';
-                } elseif ($status === 'bahaya') {
-                    $status = 'danger';
+                    return;
                 }
 
-                if (! in_array($status, ['normal', 'warning', 'danger'])) {
-                    $status = 'normal';
-                }
+                Cache::lock('sensor_scan_lock', 30)->block(5, function () use ($scanId, $nh3, $suhu, $kelembaban, $status): void {
+                    if (Cache::get('sensor_status') !== 'active' || Cache::get('sensor_scan_id') !== $scanId) {
+                        return;
+                    }
 
-                $sensorId = DB::table('sensor')->insertGetId([
-                    'tanggal_waktu' => now(),
-                    'nh3_ppm' => $nh3,
-                    'suhu_c' => $suhu,
-                    'kelembaban' => $kelembaban,
-                    'status' => $status,
-                    'created_at' => now(),
-                    'updated_at' => now(),
-                ]);
+                    $sensorId = DB::transaction(function () use ($nh3, $suhu, $kelembaban, $status): int {
+                        $sensorId = DB::table('sensor')->insertGetId([
+                            'tanggal_waktu' => now(),
+                            'nh3_ppm' => $nh3,
+                            'suhu_c' => $suhu,
+                            'kelembaban' => $kelembaban,
+                            'status' => $status,
+                            'created_at' => now(),
+                            'updated_at' => now(),
+                        ]);
 
-                NotifikasiService::createFromSensor(
-                    $sensorId,
-                    (float) $nh3,
-                    (float) $suhu,
-                    (float) $kelembaban,
-                    $status
-                );
+                        NotifikasiService::createFromSensor($sensorId, (float) $nh3, (float) $suhu, (float) $kelembaban, $status);
 
-                // Auto reset status to inactive for single-scan behavior
-                Cache::forever('sensor_status', 'inactive');
+                        return $sensorId;
+                    });
 
-                $this->info('Data berhasil disimpan ke database sensor.');
-                $this->info('Notifikasi berhasil dibuat.');
+                    if ($scanId !== null) {
+                        Cache::put('sensor_scan_result:'.$scanId, $sensorId, now()->addMinutes(10));
+                    }
+
+                    Cache::forever('sensor_status', 'inactive');
+                    Cache::forget('sensor_scan_id');
+
+                    $this->info('Data sensor dan notifikasi berhasil disimpan.');
+                });
             }, 0);
 
             $mqtt->loop(true);
