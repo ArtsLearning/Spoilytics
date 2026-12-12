@@ -33,7 +33,7 @@ body.login-body {
     padding: 20px 32px;
     position: relative;
     overflow: hidden;
-    background-image: url('C:\laragon\www\spoilytics\public\images\bg-biru.jpg');
+    background-image: url('/images/bg-biru.jpg');
     background-size: cover;
     background-position: center;
     background-repeat: no-repeat;

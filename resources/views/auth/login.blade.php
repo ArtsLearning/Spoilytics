@@ -37,18 +37,18 @@
                 @csrf
 
                 <div class="field">
-                    <label for="email">Username</label>
+                    <label for="email">Email</label>
                     <div class="input-box">
                         <svg class="ico" viewBox="0 0 24 24">
-                            <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/>
-                            <circle cx="12" cy="7" r="4"/>
+                            <rect x="3" y="5" width="18" height="14" rx="2"/>
+                            <path d="m3 7 9 6 9-6"/>
                         </svg>
                         <input
                             type="email"
                             id="email"
                             name="email"
                             value="{{ old('email') }}"
-                            placeholder="abcd...."
+                            placeholder="nama@email.com"
                             autocomplete="username"
                             required
                         >

@@ -26,7 +26,7 @@
             --c-white:    #ffffff;
             --c-text:     #ffffff;
             --c-muted:    #e0e0e0;
-            --c-card-surface: rgba(255,255,255,0.50);
+            --c-card-surface: rgba(255,255,255,0.80);
             --c-card-border:  rgba(13,71,161,0.14);
             --c-on-light:     #0f1f3d;
             --c-muted-light:  #0f1f3d;
@@ -271,10 +271,10 @@
             box-shadow:0 0 0 1px rgba(255,255,255,0.55) inset,0 12px 36px rgba(0,0,0,0.08);
         }
 
-        .chart-header { display:flex; align-items:center; justify-content:space-between; margin-bottom:14px; }
-        .chart-title { font-size:0.8rem; font-weight:600; letter-spacing:0.06em; text-transform:uppercase; color:var(--c-muted-light); }
-        .chart-legend { display:flex; gap:12px; }
-        .legend-item { display:flex; align-items:center; gap:5px; font-size:0.72rem; color:var(--c-muted-light); }
+        .chart-header { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px 16px; margin-bottom:14px; }
+        .chart-title { font-size:0.8rem; font-weight:600; letter-spacing:0.06em; text-transform:uppercase; color:var(--c-muted-light); white-space:nowrap; }
+        .chart-legend { display:flex; flex-wrap:wrap; gap:6px 12px; }
+        .legend-item { display:flex; align-items:center; gap:5px; font-size:0.72rem; color:var(--c-muted-light); white-space:nowrap; }
         .legend-dot { width:8px; height:8px; border-radius:50%; flex-shrink:0; }
         canvas.chart { width:100% !important; height:auto !important; }
 
@@ -648,6 +648,20 @@
             .page { padding: 12px 12px 20px; }
         }
         .monitor-btn-large { display: inline-flex; align-items: center; gap: 10px; padding: 12px 28px; border-radius: 12px; font-family: 'Barlow Condensed', sans-serif; font-size: 1.05rem; font-weight: 800; letter-spacing: 0.1em; cursor: pointer; border: 1px solid rgba(66, 165, 245, 0.3); background: linear-gradient(135deg, rgba(21, 101, 192, 0.4), rgba(13, 71, 161, 0.6)); backdrop-filter: blur(18px); color: var(--c-white); transition: all 0.3s var(--ease); box-shadow: 0 0 20px rgba(21, 101, 192, 0.2), 0 0 0 1px rgba(255,255,255,0.2) inset; text-transform: uppercase; margin-top: 5px; }
+        .monitor-actions { margin-top: 14px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+        .monitor-btn-large { white-space: nowrap; }
+        .reset-btn { height: 48px; border-radius: 50px; background-color: transparent; color: #aaa; border: 1px solid #555; padding: 0 20px; font-weight: 600; letter-spacing: 1px; font-size: 13px; white-space: nowrap; cursor: pointer; }
+        @media (max-width: 480px) {
+            /* title + date share row 1, action buttons get the full width below */
+            .page-header--actions { display: grid; grid-template-columns: 1fr auto; column-gap: 10px; align-items: start; }
+            .page-header--actions > div:first-child { display: contents; }
+            .page-header--actions .page-title,
+            .page-header--actions .page-sub { grid-column: 1; }
+            .page-header--actions .page-date { grid-column: 2; grid-row: 1 / 3; }
+            .page-header--actions .monitor-actions { grid-column: 1 / -1; }
+            .monitor-btn-large { padding: 12px 16px; font-size: 0.95rem; letter-spacing: 0.05em; gap: 8px; }
+            .reset-btn { height: 44px; padding: 0 14px; letter-spacing: 0.5px; }
+        }
         .monitor-btn-large:hover { transform: translateY(-2px); box-shadow: 0 0 30px rgba(66, 165, 245, 0.4), 0 0 0 1px rgba(255,255,255,0.4) inset; border-color: rgba(66, 165, 245, 0.6); }
         .monitor-btn-large:active { transform: translateY(1px); }
         .monitor-btn-large.active { background: linear-gradient(135deg, rgba(0, 230, 118, 0.4), rgba(0, 200, 83, 0.6)); border-color: rgba(0, 230, 118, 0.4); box-shadow: 0 0 30px rgba(0, 230, 118, 0.3), 0 0 0 1px rgba(255,255,255,0.2) inset; }
@@ -855,11 +869,11 @@
 
     <!-- PAGE: DASHBOARD -->
     <div class="page active" id="page-dashboard">
-        <div class="page-header">
+        <div class="page-header page-header--actions">
             <div>
                 <div class="page-title">Food Monitoring</div>
                 <div class="page-sub">Real-time sensor analytics &amp; monitoring</div>
-                <div style="margin-top: 14px; display: flex; align-items: center; gap: 10px;">
+                <div class="monitor-actions">
                     <button id="btn-toggle-monitor" class="monitor-btn-large {{ $sensorStatus === 'active' ? 'active' : 'inactive' }}" onclick="toggleMonitor()" {{ $sensorStatus === 'active' ? 'disabled' : '' }}>
                         <span class="monitor-dot"></span>
                         <span class="monitor-btn-text">
@@ -870,7 +884,7 @@
                             @endif
                         </span>
                     </button>
-                    <button id="btn-reset-cache" class="btn" style="height: 48px; border-radius: 50px; background-color: transparent; color: #aaa; border: 1px solid #555; padding: 0 20px; font-weight: 600; letter-spacing: 1px; font-size: 13px;" onclick="resetCache()" title="Reset Status Scanner jika tersangkut/stuck">
+                    <button id="btn-reset-cache" class="btn reset-btn" onclick="resetCache()" title="Reset Status Scanner jika tersangkut/stuck">
                         RESET ↺
                     </button>
                 </div>
@@ -1463,8 +1477,11 @@ let renderCharts;
     function sparkLine(id, datasets, n, opts = {}) {
         const cv=document.getElementById(id);if(!cv)return;
         const ctx=cv.getContext('2d');
-        const topPad  = opts.xLabels ? 26 : 10;
-        const W=cv.offsetWidth||400,H=opts.xLabels ? 155 : 130;cv.width=W;cv.height=H;
+        const topPad  = opts.xLabels ? 30 : 10;
+        const W=cv.offsetWidth||400,H=opts.xLabels ? 160 : 130;
+        const dpr = window.devicePixelRatio || 1;
+        cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
         const allV=datasets.filter(d=>!d.fixedY).flatMap(d=>d.data);
         if (opts.yLabels)    allV.push(...opts.yLabels);
         if (opts.leftLabels) allV.push(...opts.leftLabels);
@@ -1488,8 +1505,15 @@ let renderCharts;
         /* date/time labels above each grid line */
         if (opts.xLabels && opts.xLabels.length) {
             ctx.textAlign = 'center';
+            /* skip labels when columns are too narrow; always keep the newest (rightmost) one */
+            const colGap    = n > 1 ? (W - leftPad - rightPad) / (n - 1) : W;
+            const labelStep = Math.max(1, Math.ceil(44 / colGap));
+            const labelX    = (i, text) => {
+                const half = ctx.measureText(text).width / 2;
+                return Math.min(Math.max(xp(i), half + 1), W - half - 1);
+            };
             opts.xLabels.forEach((lbl, i) => {
-                if (i < n) {
+                if (i < n && (n - 1 - i) % labelStep === 0) {
                     let datePart = '', timePart = '';
                     if (typeof lbl === 'string' && lbl.includes(' ')) {
                         const parts = lbl.split(' ');
@@ -1501,11 +1525,10 @@ let renderCharts;
                         timePart = String(lbl).substring(0, 5);
                     }
                     ctx.fillStyle = '#0f1f3d';
-                    ctx.font      = '700 7px sans-serif';
-                    ctx.fillText(datePart, xp(i), topPad - 11);
-                    ctx.fillStyle = '#0f1f3d';
-                    ctx.font      = '600 7px sans-serif';
-                    ctx.fillText(timePart, xp(i), topPad - 2);
+                    ctx.font      = '700 9px sans-serif';
+                    ctx.fillText(datePart, labelX(i, datePart), topPad - 14);
+                    ctx.font      = '600 9px sans-serif';
+                    ctx.fillText(timePart, labelX(i, timePart), topPad - 3);
                 }
             });
             ctx.textAlign = 'left';
