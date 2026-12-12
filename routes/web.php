@@ -4,6 +4,7 @@ use App\Http\Controllers\AuthController;
 use App\Http\Controllers\LandingController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\SensorController;
+use App\Http\Controllers\SensorFollowUpController;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -43,5 +44,6 @@ Route::middleware('auth')->group(function () {
     Route::get('/sensor/status', [SensorController::class, 'getStatus'])->name('sensor.status'); // 🌟 Tetap pakai yang ini untuk AJAX polling
     Route::get('/sensor/live', [SensorController::class, 'getLive'])->name('sensor.live');
     Route::get('/sensor/latest', [SensorController::class, 'getLatest'])->name('sensor.latest');
-    Route::get('/sensor/notifications', [SensorController::class, 'getNotifications'])->name('sensor.notifications');
+    Route::get('/sensor/{sensorId}/tindak-lanjut', [SensorFollowUpController::class, 'show'])->whereNumber('sensorId')->name('sensor.follow-up.show');
+    Route::post('/sensor/{sensorId}/tindak-lanjut', [SensorFollowUpController::class, 'store'])->whereNumber('sensorId')->name('sensor.follow-up.store');
 });
