@@ -7,6 +7,19 @@
 <a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/l/laravel/framework" alt="License"></a>
 </p>
 
+## Spoilytics — Konfigurasi Sensor & Cache
+
+### Cache Lintas Proses
+Proses subscriber MQTT (`php artisan mqtt:subscribe`) dan request web berjalan pada proses terpisah, sehingga keduanya harus memakai driver cache yang persisten dan berbagi penyimpanan yang sama:
+- Pastikan di `.env` (dan `.env.example`) `CACHE_STORE` **tidak** diset ke `array` di luar lingkungan testing. Gunakan `CACHE_STORE=database` (default proyek ini, memakai tabel `cache` di database yang sama) atau `redis`.
+
+### Threshold Kadar Gas MQ-135
+Ambang batas dapat diatur melalui `.env`:
+- `SENSOR_THRESHOLD_WASPADA=210`
+- `SENSOR_THRESHOLD_BAHAYA=300`
+
+> **Penting:** Setelah mengubah nilai `SENSOR_THRESHOLD_*` di `.env`, jalankan `php artisan config:clear` dan **restart** proses `php artisan mqtt:subscribe` agar konfigurasi terbaru terbaca oleh web maupun subscriber MQTT.
+
 ## About Laravel
 
 Laravel is a web application framework with expressive, elegant syntax. We believe development must be an enjoyable and creative experience to be truly fulfilling. Laravel takes the pain out of development by easing common tasks used in many web projects, such as:

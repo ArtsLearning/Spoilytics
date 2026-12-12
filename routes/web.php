@@ -1,5 +1,5 @@
 <?php
-use Illuminate\Support\Facades\Cache;
+
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\LandingController;
 use App\Http\Controllers\ProfileController;
@@ -41,6 +41,7 @@ Route::middleware('auth')->group(function () {
     Route::post('/sensor/toggle', [SensorController::class, 'toggle'])->name('sensor.toggle');
     Route::post('/sensor/reset', [SensorController::class, 'reset'])->name('sensor.reset');
     Route::get('/sensor/status', [SensorController::class, 'getStatus'])->name('sensor.status'); // 🌟 Tetap pakai yang ini untuk AJAX polling
+    Route::get('/sensor/live', [SensorController::class, 'getLive'])->name('sensor.live');
     Route::get('/sensor/latest', [SensorController::class, 'getLatest'])->name('sensor.latest');
+    Route::get('/sensor/notifications', [SensorController::class, 'getNotifications'])->name('sensor.notifications');
 });
-

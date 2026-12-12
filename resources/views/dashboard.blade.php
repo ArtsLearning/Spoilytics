@@ -657,9 +657,11 @@
         @keyframes pulse-dot { 0% { transform: scale(0.9); opacity: 0.6; } 50% { transform: scale(1.1); opacity: 1; } 100% { transform: scale(0.9); opacity: 0.6; } }
         
         /* Popup Alert */
-        .monitoring-popup { position: fixed; top: 24px; right: 24px; background: linear-gradient(135deg, rgba(13, 71, 161, 0.95), rgba(21, 101, 192, 0.95)); border: 1px solid rgba(66, 165, 245, 0.35); border-radius: 12px; padding: 16px 20px; display: flex; align-items: center; gap: 14px; box-shadow: 0 10px 40px rgba(0,0,0,0.5), 0 0 20px rgba(21,101,192,0.2); z-index: 9999; transform: translateY(-100px); opacity: 0; transition: all 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275); pointer-events: none; }
+        .monitoring-popup { position: fixed; top: 24px; right: 24px; background: linear-gradient(135deg, rgba(13, 71, 161, 0.95), rgba(21, 101, 192, 0.95)); border: 1px solid rgba(66, 165, 245, 0.35); border-radius: 12px; padding: 16px 20px; display: flex; align-items: center; gap: 14px; box-shadow: 0 10px 40px rgba(0,0,0,0.5), 0 0 20px rgba(21,101,192,0.2); z-index: 9999; transform: translateY(-100px); opacity: 0; transition: all 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275); pointer-events: none; max-width: 420px; }
         .monitoring-popup.show { transform: translateY(0); opacity: 1; pointer-events: auto; }
-        .monitoring-popup .popup-icon { width: 32px; height: 32px; border-radius: 50%; background: rgba(0, 230, 118, 0.2); border: 1px solid var(--c-green); color: var(--c-green); display: flex; align-items: center; justify-content: center; font-weight: bold; font-size: 1.1rem; }
+        .monitoring-popup .popup-icon { width: 32px; height: 32px; border-radius: 50%; background: rgba(0, 230, 118, 0.2); border: 1px solid var(--c-green); color: var(--c-green); display: flex; align-items: center; justify-content: center; font-weight: bold; font-size: 1.1rem; flex-shrink: 0; }
+        .monitoring-popup.error { background: linear-gradient(135deg, rgba(127, 29, 29, 0.96), rgba(185, 28, 28, 0.94)); border-color: rgba(255, 82, 82, 0.5); box-shadow: 0 10px 40px rgba(0,0,0,0.55), 0 0 20px rgba(255,82,82,0.25); }
+        .monitoring-popup.error .popup-icon { background: rgba(255, 82, 82, 0.2); border-color: var(--c-red); color: var(--c-red); }
         .monitoring-popup .popup-title { font-family: 'Barlow Condensed', sans-serif; font-weight: 800; color: var(--c-white); font-size: 1rem; letter-spacing: 0.05em; }
         .monitoring-popup .popup-desc { font-size: 0.78rem; color: var(--c-text); margin-top: 2px; }
     </style>
@@ -696,6 +698,9 @@
         ->count();
 
     $sensorStatus = \Illuminate\Support\Facades\Cache::get('sensor_status', 'inactive');
+    $sensorScanStartedAt = \Illuminate\Support\Facades\Cache::get('sensor_scan_started_at');
+    $thresholdWaspada = (int) config('sensor.threshold_waspada');
+    $thresholdBahaya = (int) config('sensor.threshold_bahaya');
 @endphp
 
 <canvas id="bg"></canvas>
@@ -715,7 +720,7 @@
             <line x1="3" y1="12" x2="21" y2="12"/>
             <line x1="3" y1="18" x2="21" y2="18"/>
         </svg>
-        <div class="mob-badge">{{ $notifBadgeCount }}</div>
+        <div class="mob-badge" id="mob-top-badge">{{ $notifBadgeCount }}</div>
     </div>
 </div>
 
@@ -760,9 +765,7 @@
                 <path d="M13.73 21a2 2 0 0 1-3.46 0"/>
             </svg>
             Notifikasi
-            @if($notifBadgeCount > 0)
-            <span class="mob-notif-badge">{{ $notifBadgeCount }}</span>
-            @endif
+            <span class="mob-notif-badge" id="mob-notif-badge" style="{{ $notifBadgeCount > 0 ? '' : 'display:none;' }}">{{ $notifBadgeCount }}</span>
         </a>
 
         <a href="#" class="mob-dd-item" id="mob-nav-datasensor"
@@ -809,9 +812,7 @@
         <a href="#" class="sb-item" onclick="showPage('notifikasi',this); return false;">
             <svg class="sb-icon" viewBox="0 0 24 24"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
             Notifikasi
-            @if($notifBadgeCount > 0)
-            <span style="margin-left:auto;background:rgba(255,82,82,0.2);color:#FF5252;font-size:.65rem;font-weight:700;padding:2px 7px;border-radius:20px;border:1px solid rgba(255,82,82,0.3)">{{ $notifBadgeCount }}</span>
-            @endif
+            <span id="sb-notif-badge" style="margin-left:auto;background:rgba(255,82,82,0.2);color:#FF5252;font-size:.65rem;font-weight:700;padding:2px 7px;border-radius:20px;border:1px solid rgba(255,82,82,0.3);{{ $notifBadgeCount > 0 ? '' : 'display:none;' }}">{{ $notifBadgeCount }}</span>
         </a>
         <a href="#" class="sb-item" onclick="showPage('datasensor',this); return false;">
             <svg class="sb-icon" viewBox="0 0 24 24"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
@@ -890,19 +891,19 @@
 
         <div class="stats-grid">
             <div class="stat-card">
-                <div class="stat-label">Gas Amonia / NH3</div>
+                <div class="stat-label">Kadar Gas (MQ-135)</div>
                 <div><span class="stat-value" id="val-nh3">{{ $latestSensor->nh3_ppm ?? '-' }}</span><span class="stat-unit">ppm</span></div>
-                <div class="stat-change">Dalam batas normal &lt;80 ppm</div>
+                <div class="stat-change">Aman ≤ {{ $thresholdWaspada }} ppm · Waspada {{ $thresholdWaspada + 1 }}–{{ $thresholdBahaya - 1 }} · Berbahaya ≥ {{ $thresholdBahaya }}</div>
             </div>
             <div class="stat-card green">
                 <div class="stat-label">Suhu Makanan</div>
                 <div><span class="stat-value" id="val-temp">{{ $latestSensor->suhu_c ?? '-' }}</span><span class="stat-unit">°C</span></div>
-                <div class="stat-change">Optimal 30–35 °C</div>
+                <div class="stat-change">Data pemantauan</div>
             </div>
             <div class="stat-card">
                 <div class="stat-label">Kelembaban</div>
                 <div><span class="stat-value" id="val-hum">{{ $latestSensor->kelembaban ?? '-' }}</span><span class="stat-unit">%</span></div>
-                <div class="stat-change">Kelembaban relatif</div>
+                <div class="stat-change">Data pemantauan</div>
             </div>
             <div class="stat-card yellow">
                 <div class="stat-label">Total Peringatan</div>
@@ -914,9 +915,9 @@
         <div class="charts-grid">
             <div class="chart-card">
                 <div class="chart-header">
-                    <div class="chart-title">Tren Gas Amonia (NH3)</div>
+                    <div class="chart-title">Tren Kadar Gas (MQ-135)</div>
                     <div class="chart-legend">
-                        <div class="legend-item"><div class="legend-dot" style="background:#42A5F5"></div>NH3</div>
+                        <div class="legend-item"><div class="legend-dot" style="background:#42A5F5"></div>Gas (ppm)</div>
                         <div class="legend-item"><div class="legend-dot" style="background:#00E676"></div>Aman</div>
                         <div class="legend-item"><div class="legend-dot" style="background:#FFD740"></div>Waspada</div>
                         <div class="legend-item"><div class="legend-dot" style="background:#FF5252"></div>Bahaya</div>
@@ -942,7 +943,7 @@
                 <div class="table-badge">Live data</div>
             </div>
             <table>
-                <thead><tr><th>Tanggal</th><th>NH3 (ppm)</th><th>Suhu (°C)</th><th>Kelembaban (%)</th><th>Status</th></tr></thead>
+                <thead><tr><th>Tanggal</th><th>Kadar Gas (ppm)</th><th>Suhu (°C)</th><th>Kelembaban (%)</th><th>Status</th></tr></thead>
                 <tbody id="dashboard-table"></tbody>
             </table>
         </div>
@@ -1051,7 +1052,7 @@
 
         <div class="table-card" style="overflow-x:auto">
             <table>
-                <thead><tr><th>#</th><th>Tanggal &amp; Waktu</th><th>NH3</th><th>Suhu</th><th>Kelembaban</th><th>Status</th></tr></thead>
+                <thead><tr><th>#</th><th>Tanggal &amp; Waktu</th><th>Kadar Gas</th><th>Suhu</th><th>Kelembaban</th><th>Status</th></tr></thead>
                 <tbody id="sensor-table"></tbody>
             </table>
         </div>
@@ -1128,12 +1129,12 @@
     </div>
 </div>
 
-<!-- MONITORING SUCCESS POPUP -->
+<!-- MONITORING STATUS POPUP -->
 <div id="monitoring-popup" class="monitoring-popup">
-    <div class="popup-icon">✓</div>
+    <div class="popup-icon" id="monitoring-popup-icon">✓</div>
     <div class="popup-content">
-        <div class="popup-title">Monitoring Berhasil</div>
-        <div class="popup-desc">Data sensor terbaru telah diterima dan diperbarui.</div>
+        <div class="popup-title" id="monitoring-popup-title">Monitoring Berhasil</div>
+        <div class="popup-desc" id="monitoring-popup-desc">Data sensor terbaru telah diterima dan diperbarui.</div>
     </div>
 </div>
 
@@ -1224,8 +1225,9 @@ function showPage(id, el){
     if(sbItems[desktopMap[id]]) sbItems[desktopMap[id]].classList.add('active');
 }
 
-/* ── Sensor data dari database ── */
+/* ── Sensor data & config dari backend ── */
 const sensorData = @json($sensorJson);
+const sensorConfig = @json(config('sensor'));
 
 function statusBadge(s){
     if(s==='normal') return '<span class="badge normal">● NORMAL</span>';
@@ -1316,9 +1318,12 @@ document.addEventListener('click', function(e) {
     }
 });
 
+let activeNotifFilter = 'semua';
+
 function filterNotif(cat,el){
+    activeNotifFilter = cat;
     document.querySelectorAll('.notif-tab').forEach(t=>t.classList.remove('active'));
-    el.classList.add('active');
+    if (el) el.classList.add('active');
     document.querySelectorAll('.notif-item').forEach(item=>{
         const c = item.dataset.cat;
         const show = cat==='semua'
@@ -1326,6 +1331,93 @@ function filterNotif(cat,el){
             || (cat==='peringatan' && (c==='waspada' || c==='bahaya'));
         item.style.display = show ? '' : 'none';
     });
+}
+
+function escapeHtml(str) {
+    return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#039;');
+}
+
+function renderNotifications(notifications) {
+    const listEl = document.getElementById('notif-list');
+    if (!listEl) return;
+
+    if (!notifications || notifications.length === 0) {
+        listEl.innerHTML = `
+            <div class="notif-item info-item">
+                <div class="notif-icon inf-icon">
+                    <svg style="stroke:#42A5F5" viewBox="0 0 24 24"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
+                </div>
+                <div style="flex:1">
+                    <div class="notif-type inf">BELUM ADA NOTIFIKASI</div>
+                    <div class="notif-msg">Notifikasi akan muncul otomatis saat data sensor masuk.</div>
+                </div>
+            </div>
+        `;
+        return;
+    }
+
+    listEl.innerHTML = notifications.map(n => {
+        const isDanger = n.kategori === 'bahaya';
+        const isWarning = n.kategori === 'waspada';
+        const itemClass = isDanger ? 'danger-item' : (isWarning ? 'warning-item' : 'info-item');
+        const iconClass = isDanger ? 'dan-icon' : (isWarning ? 'warn-icon' : 'inf-icon');
+        const typeClass = isDanger ? 'dan' : (isWarning ? 'warn' : 'inf');
+        const iconStroke = isDanger ? '#FF5252' : (isWarning ? '#FFD740' : '#81D4FA');
+        const iconSvg = isDanger
+            ? `<svg style="stroke:${iconStroke}" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>`
+            : (isWarning
+                ? `<svg style="stroke:${iconStroke}" viewBox="0 0 24 24"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>`
+                : `<svg style="stroke:${iconStroke}" viewBox="0 0 24 24"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>`);
+
+        return `
+            <div class="notif-item ${itemClass}" data-cat="${escapeHtml(n.kategori)}">
+                <div class="notif-icon ${iconClass}">${iconSvg}</div>
+                <div style="flex:1">
+                    <div class="notif-type ${typeClass}">${escapeHtml(n.judul)}</div>
+                    <div class="notif-msg">${escapeHtml(n.pesan)}</div>
+                    <div class="notif-meta"><span>${escapeHtml(n.date)}</span><span>${escapeHtml(n.sumber)}</span></div>
+                </div>
+            </div>
+        `;
+    }).join('');
+
+    const activeTab = document.querySelector('.notif-tab.active');
+    filterNotif(activeNotifFilter, activeTab);
+}
+
+async function refreshNotifications() {
+    try {
+        const res = await fetch('/sensor/notifications');
+        if (!res.ok) return;
+        const data = await res.json();
+        if (!data.success) return;
+
+        const valWarningEl = document.getElementById('val-warning');
+        if (valWarningEl) {
+            valWarningEl.textContent = data.total_warning;
+        }
+
+        const mobTopBadge = document.getElementById('mob-top-badge');
+        if (mobTopBadge) {
+            mobTopBadge.textContent = data.badge_count;
+        }
+
+        ['sb-notif-badge', 'mob-notif-badge'].forEach(id => {
+            const el = document.getElementById(id);
+            if (!el) return;
+            el.textContent = data.badge_count;
+            el.style.display = data.badge_count > 0 ? '' : 'none';
+        });
+
+        renderNotifications(data.notifications);
+    } catch (err) {
+        console.error('Gagal memperbarui notifikasi:', err);
+    }
 }
 
 /* ── Mini Charts ── */
@@ -1452,16 +1544,22 @@ let renderCharts;
         const tempData    = chartData.map(r => r.temp);
         const humData     = chartData.map(r => r.hum);
         const dateLabels  = chartData.map(r => r.date);
-        const batasWaspada = chartData.map(() => 45);
-        const batasBahaya  = chartData.map(() => 80);
+        const thresholdWaspada = Number(sensorConfig.threshold_waspada);
+        const thresholdBahaya  = Number(sensorConfig.threshold_bahaya);
+        const batasWaspada = chartData.map(() => thresholdWaspada);
+        const batasBahaya  = chartData.map(() => thresholdBahaya);
         const chartLength  = chartData.length || 1;
+        const gasMax = Math.max(
+            thresholdBahaya * 1.15,
+            ...(nh3Data.length ? nh3Data.map(v => v * 1.05) : [0])
+        );
 
         sparkLine('chart-gas',[
             {data: nh3Data.length ? nh3Data : [0],           color:'#42A5F5'},
-            {data: batasWaspada.length ? batasWaspada : [45], color:'#FFD740', fill: false, label: '45 ppm'},
-            {data: batasBahaya.length  ? batasBahaya  : [80], color:'#FF5252', fill: false, label: '80 ppm'},
+            {data: batasWaspada.length ? batasWaspada : [thresholdWaspada], color:'#FFD740', fill: false, label: `${thresholdWaspada} ppm`},
+            {data: batasBahaya.length  ? batasBahaya  : [thresholdBahaya], color:'#FF5252', fill: false, label: `${thresholdBahaya} ppm`},
             {data: [0], color:'#00E676', fill: false, fixedY: true, label: '0 ppm'}
-        ], chartLength, { xLabels: dateLabels, min: 0, max: 100 });
+        ], chartLength, { xLabels: dateLabels, min: 0, max: gasMax });
 
         // Scale temp data: multiply by 2 so 50°C=100 (fills full chart height)
         // This makes temp 30°C → 60 on scale, aligning with the 30° label in even distribution
@@ -1548,18 +1646,197 @@ function resetStrength(){
 // ==========================================
 // KODE MONITORING SENSOR SINKRON HARDWARE
 // ==========================================
-let intervalCek = null; 
+const SCAN_TIMEOUT_MS = 25000;
+const SCAN_TIMEOUT_MESSAGE = 'Pemindaian gagal: sensor error atau perangkat terputus. Periksa perangkat lalu coba lagi.';
+let intervalCek = null;
+let popupHideTimer = null;
+let lastKnownLatestKey = sensorData.length
+    ? `${sensorData[0].date}|${sensorData[0].nh3}|${sensorData[0].temp}|${sensorData[0].hum}|${sensorData[0].status}`
+    : null;
+
+function showMonitoringPopup(title, desc, isError = false) {
+    const popup = document.getElementById('monitoring-popup');
+    const iconEl = document.getElementById('monitoring-popup-icon');
+    const titleEl = document.getElementById('monitoring-popup-title');
+    const descEl = document.getElementById('monitoring-popup-desc');
+    if (!popup) return;
+
+    if (popupHideTimer) clearTimeout(popupHideTimer);
+
+    popup.classList.toggle('error', isError);
+    if (iconEl) iconEl.textContent = isError ? '!' : '✓';
+    if (titleEl) titleEl.textContent = title;
+    if (descEl) descEl.textContent = desc;
+
+    popup.classList.add('show');
+    popupHideTimer = setTimeout(() => {
+        popup.classList.remove('show');
+    }, isError ? 7000 : 4000);
+}
+
+function handleScanTimeout(syncServerReset = true) {
+    if (intervalCek) {
+        clearInterval(intervalCek);
+        intervalCek = null;
+    }
+
+    setMonitorButtonState(false);
+
+    const statusTextEl = document.getElementById('status-food-text');
+    const dot = document.querySelector('.status-dot');
+    if (statusTextEl) {
+        statusTextEl.innerHTML = `<b>PEMINDAIAN GAGAL</b> — ${SCAN_TIMEOUT_MESSAGE}`;
+    }
+    if (dot) {
+        dot.style.background = 'var(--c-red)';
+        dot.style.boxShadow = '0 0 8px var(--c-red)';
+    }
+
+    showMonitoringPopup('Pemindaian Gagal', SCAN_TIMEOUT_MESSAGE, true);
+
+    if (syncServerReset) {
+        fetch('/sensor/reset', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content
+            }
+        }).catch(err => console.error('Gagal mereset status timeout di server:', err));
+    }
+}
+
+function updateStatusVisual(status, isScanning = false) {
+    const statusTextEl = document.getElementById('status-food-text');
+    const dot = document.querySelector('.status-dot');
+
+    let label = 'AMAN';
+    let desc = 'Kadar Gas Normal, Makanan Layak Dikonsumsi';
+    let dotColor = 'var(--c-green)';
+
+    if (status === 'danger') {
+        label = 'BAHAYA';
+        desc = 'Kadar Gas Berbahaya, Makanan Tidak Layak Dikonsumsi';
+        dotColor = 'var(--c-red)';
+    } else if (status === 'warning') {
+        label = 'WASPADA';
+        desc = 'Kadar Gas Mulai Meningkat, Perlu Pemeriksaan';
+        dotColor = 'var(--c-yellow)';
+    }
+
+    if (statusTextEl) {
+        if (isScanning) {
+            statusTextEl.innerHTML = status
+                ? `<b>MEMINDAI… (${label})</b> — ${desc}`
+                : '<b>MEMINDAI…</b> — Menunggu data sensor langsung...';
+        } else {
+            statusTextEl.innerHTML = `<b>STATUS MAKANAN : ${label}</b> — ${desc}`;
+        }
+    }
+
+    if (dot) {
+        dot.style.background = dotColor;
+        dot.style.boxShadow = `0 0 8px ${dotColor}`;
+    }
+}
+
+function setMonitorButtonState(isActive) {
+    const btn = document.getElementById('btn-toggle-monitor');
+    if (!btn) return;
+
+    const textEl = btn.querySelector('.monitor-btn-text');
+    btn.disabled = isActive;
+    btn.className = isActive ? 'monitor-btn-large active' : 'monitor-btn-large inactive';
+    if (textEl) {
+        textEl.textContent = isActive ? 'MEMINDAI MAKANAN...' : 'MULAI MONITORING MAKANAN';
+    }
+}
+
+function startLivePolling(startedAtIso = null) {
+    if (intervalCek) clearInterval(intervalCek);
+
+    let sawLiveData = false;
+    let isPollTickRunning = false;
+    const parsedStart = startedAtIso ? Date.parse(startedAtIso) : NaN;
+    const scanStartedAtMs = Number.isFinite(parsedStart) ? parsedStart : Date.now();
+
+    if ((Date.now() - scanStartedAtMs) >= SCAN_TIMEOUT_MS) {
+        handleScanTimeout(true);
+        return;
+    }
+
+    updateStatusVisual(null, true);
+
+    // POLLING REAL-TIME: Cek /sensor/live & status scan setiap 1 detik
+    intervalCek = setInterval(async () => {
+        if ((Date.now() - scanStartedAtMs) >= SCAN_TIMEOUT_MS) {
+            handleScanTimeout(true);
+            return;
+        }
+
+        if (isPollTickRunning) return;
+        isPollTickRunning = true;
+
+        try {
+            const [liveRes, statusRes] = await Promise.all([
+                fetch('/sensor/live'),
+                fetch('/sensor/status')
+            ]);
+            const liveData = await liveRes.json();
+            const cacheData = await statusRes.json();
+
+            if (liveData && liveData.scanning !== false) {
+                sawLiveData = true;
+                document.getElementById('val-nh3').textContent = liveData.nh3;
+                document.getElementById('val-temp').textContent = liveData.temp;
+                document.getElementById('val-hum').textContent = liveData.hum;
+                updateStatusVisual(liveData.status, true);
+            }
+
+            if (cacheData.status === 'inactive') {
+                if (cacheData.timed_out) {
+                    handleScanTimeout(false);
+                    return;
+                }
+                clearInterval(intervalCek);
+                intervalCek = null;
+                setMonitorButtonState(false);
+                await fetchLatestSensorData();
+                return;
+            }
+
+            // Jika cache live kosong setelah sempat menerima data live, cek apakah /sensor/latest sudah berubah
+            if (sawLiveData && liveData && liveData.scanning === false) {
+                const latestRes = await fetch('/sensor/latest');
+                if (latestRes.ok) {
+                    const latestJson = await latestRes.json();
+                    if (latestJson.success && latestJson.data) {
+                        const d = latestJson.data;
+                        const nextKey = `${d.date}|${d.nh3}|${d.temp}|${d.hum}|${d.status}`;
+                        if (nextKey !== lastKnownLatestKey) {
+                            clearInterval(intervalCek);
+                            intervalCek = null;
+                            setMonitorButtonState(false);
+                            applyFinalSensorData(d);
+                        }
+                    }
+                }
+            }
+        } catch (err) {
+            console.log("Gagal polling data sensor live:", err);
+        } finally {
+            isPollTickRunning = false;
+        }
+    }, 1000);
+}
 
 function toggleMonitor() {
     const btn = document.getElementById('btn-toggle-monitor');
-    const textEl = btn.querySelector('.monitor-btn-text');
     if (!btn) return;
-    
+
     // Kunci tombol saat pemindaian dimulai agar tidak bisa diklik dobel
-    btn.disabled = true;
-    btn.className = 'monitor-btn-large active';
-    textEl.textContent = 'MEMINDAI MAKANAN...';
-    
+    setMonitorButtonState(true);
+    updateStatusVisual(null, true);
+
     // 1. Kirim instruksi ke backend Laravel untuk diteruskan ke MQTT (START)
     fetch('/sensor/toggle', {
         method: 'POST',
@@ -1574,109 +1851,72 @@ function toggleMonitor() {
         if (!d.success) {
             throw new Error(d.message || 'Gagal memulai monitoring.');
         }
-        
-        console.log("Sensor aktif di backend. Mulai polling status cache...");
-        
-        // Bersihkan interval lama jika masih menggantung
-        if (intervalCek) clearInterval(intervalCek); 
-        
-        // 2. POLLING REAL-TIME: Cek status cache di server setiap 1.5 detik
-        intervalCek = setInterval(() => {
-            fetch('/sensor/status')
-                .then(response => response.json())
-                .then(cacheData => {
-                    console.log("Status cache saat ini:", cacheData.status);
-                    
-                    // Jika MqttSubscriber di Laravel sudah mengubah cache menjadi 'inactive'
-                    // Artinya hardware Arduino sudah sukses mengirimkan data terbaru ke database
-                    if (cacheData.status === 'inactive') {
-                        clearInterval(intervalCek); // Hentikan polling AJAX
-                        intervalCek = null;
-                        
-                        // Kembalikan tombol ke keadaan semula (Hijau / Inactive)
-                        btn.disabled = false;
-                        btn.className = 'monitor-btn-large inactive';
-                        textEl.textContent = 'MULAI MONITORING MAKANAN';
-                        
-                        // Ambil data terbaru dari database dan update visual dashboard secara instan
-                        fetchLatestSensorData();
-                    }
-                })
-                .catch(err => console.log("Gagal mengambil status cache:", err));
-        }, 1500);
+
+        console.log("Sensor aktif di backend. Mulai polling data live...");
+        startLivePolling(d.started_at || null);
     })
     .catch(err => {
         // Jika gagal konek ke backend/MQTT, kembalikan tombol ke normal
-        btn.disabled = false;
-        btn.className = 'monitor-btn-large inactive';
-        textEl.textContent = 'MULAI MONITORING MAKANAN';
+        setMonitorButtonState(false);
+        updateStatusVisual(sensorData[0]?.status ?? 'normal', false);
         console.error(err);
         alert("Gagal memproses pemindaian: " + err.message);
     });
 }
 
-function fetchLatestSensorData() {
-    fetch('/sensor/latest')
-    .then(r => r.json())
-    .then(res => {
+function applyFinalSensorData(data) {
+    const nextKey = `${data.date}|${data.nh3}|${data.temp}|${data.hum}|${data.status}`;
+    const isNewReading = nextKey !== lastKnownLatestKey;
+    lastKnownLatestKey = nextKey;
+
+    // 1. Update text angka pada card sensor
+    document.getElementById('val-nh3').textContent = data.nh3;
+    document.getElementById('val-temp').textContent = data.temp;
+    document.getElementById('val-hum').textContent = data.hum;
+
+    // 2. Update teks status makanan & warna dot (tanpa indikator Memindai)
+    updateStatusVisual(data.status, false);
+
+    // 3. Masukkan data akhir ke tabel log dan perbarui grafik histori jika memang data baru
+    if (isNewReading && typeof sensorData !== 'undefined') {
+        sensorData.unshift(data);
+        renderTables(sensorData);
+    }
+
+    if (isNewReading && typeof renderCharts === 'function') {
+        renderCharts();
+    }
+
+    // 4. Refresh badge & daftar notifikasi jika hasil akhir warning atau danger
+    if (isNewReading && (data.status === 'warning' || data.status === 'danger')) {
+        refreshNotifications();
+    }
+
+    // 5. Munculkan popup sukses melayang di pojok kanan atas jika data baru masuk
+    if (isNewReading) {
+        showMonitoringPopup('Monitoring Berhasil', 'Data sensor terbaru telah diterima dan diperbarui.', false);
+    }
+}
+
+async function fetchLatestSensorData() {
+    try {
+        const r = await fetch('/sensor/latest');
+        const res = await r.json();
         if (res.success && res.data) {
-            const data = res.data;
-            
-            // 1. Update text angka pada card sensor
-            document.getElementById('val-nh3').textContent = data.nh3;
-            document.getElementById('val-temp').textContent = data.temp;
-            document.getElementById('val-hum').textContent = data.hum;
-            
-            // 2. Update teks status makanan di panel atas
-            let label = 'AMAN', desc = 'Kadar Gas Normal, Makanan Layak Dikonsumsi';
-            if (data.status === 'danger') {
-                label = 'BAHAYA';
-                desc = 'Kadar Gas Berbahaya, Makanan Tidak Layak Dikonsumsi';
-            } else if (data.status === 'warning') {
-                label = 'WASPADA';
-                desc = 'Kadar Gas Mulai Meningkat, Perlu Pemeriksaan';
-            }
-            document.getElementById('status-food-text').innerHTML = `<b>STATUS MAKANAN : ${label}</b> — ${desc}`;
-            
-            // 3. Update warna lingkaran kedip status makanan
-            const dot = document.querySelector('.status-dot');
-            if (dot) {
-                if (data.status === 'danger') {
-                    dot.style.background = 'var(--c-red)';
-                    dot.style.boxShadow = '0 0 8px var(--c-red)';
-                } else if (data.status === 'warning') {
-                    dot.style.background = 'var(--c-yellow)';
-                    dot.style.boxShadow = '0 0 8px var(--c-yellow)';
-                } else {
-                    dot.style.background = 'var(--c-green)';
-                    dot.style.boxShadow = '0 0 8px var(--c-green)';
-                }
-            }
-            
-            // 4. Masukkan data ke tabel log dan perbarui grafiknya secara instan
-            if (typeof sensorData !== 'undefined') {
-                sensorData.unshift(data);
-                renderTables(sensorData);
-            }
-            
-            if (typeof renderCharts === 'function') {
-                renderCharts();
-            }
-            
-            // 5. Munculkan popup sukses melayang di pojok kanan bawah
-            const popup = document.getElementById('monitoring-popup');
-            if (popup) {
-                popup.classList.add('show');
-                setTimeout(() => { popup.classList.remove('show'); }, 4000);
-            }
+            applyFinalSensorData(res.data);
         }
-    })
-    .catch(err => console.error("Gagal memperbarui komponen dashboard:", err));
+    } catch (err) {
+        console.error("Gagal memperbarui komponen dashboard:", err);
+    }
+}
+
+if (@json($sensorStatus === 'active')) {
+    startLivePolling(@json($sensorScanStartedAt));
 }
 
 function resetCache() {
     if (!confirm('Apakah Anda yakin ingin mereset status scanner? Gunakan ini hanya jika pemindaian tersangkut (stuck).')) return;
-    
+
     fetch('/sensor/reset', {
         method: 'POST',
         headers: {
@@ -1691,13 +1931,8 @@ function resetCache() {
                 clearInterval(intervalCek);
                 intervalCek = null;
             }
-            const btn = document.getElementById('btn-toggle-monitor');
-            if (btn) {
-                btn.disabled = false;
-                btn.className = 'monitor-btn-large inactive';
-                const textEl = btn.querySelector('.monitor-btn-text');
-                if (textEl) textEl.textContent = 'MULAI MONITORING MAKANAN';
-            }
+            setMonitorButtonState(false);
+            updateStatusVisual(sensorData[0]?.status ?? 'normal', false);
             alert('Status scanner berhasil direset!');
         } else {
             alert('Gagal mereset status scanner: ' + (d.message || 'Unknown error'));

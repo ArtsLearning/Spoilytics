@@ -843,11 +843,15 @@
                         <div class="live-badge"><div class="live-dot"></div>LIVE</div>
                     </div>
 
+                    @php
+                        $thresholdWaspada = (int) config('sensor.threshold_waspada');
+                        $thresholdBahaya = (int) config('sensor.threshold_bahaya');
+                    @endphp
                     <div class="sensor-grid">
                         <div class="sensor-box">
-                            <div class="sensor-label">Gas Amonia</div>
+                            <div class="sensor-label">Kadar Gas (MQ-135)</div>
                             <div><span class="sensor-val">{{ $latestSensor ? number_format($latestSensor->nh3_ppm, 2) : '--' }}</span><span class="sensor-unit">ppm</span></div>
-                            <div class="sensor-sub">Batas &lt;35 ppm</div>
+                            <div class="sensor-sub">Aman ≤ {{ $thresholdWaspada }} ppm · Waspada {{ $thresholdWaspada + 1 }}–{{ $thresholdBahaya - 1 }} · Berbahaya ≥ {{ $thresholdBahaya }}</div>
                         </div>
                         <div class="sensor-box">
                             <div class="sensor-label">Suhu</div>
@@ -1257,9 +1261,11 @@ window.addEventListener('scroll',()=>{
     const ctx=cv.getContext('2d');
     const W=cv.offsetWidth||400, H=70;
     cv.width=W; cv.height=H;
-    const data=[2.1,3.4,2.8,4.1,3.7,4.22,3.9,4.5,4.1,3.8,4.22];
-    const limit=3.5;
-    const mn=Math.min(...data)*.9, mx=Math.max(...data)*1.05;
+    const sensorConfig = @json(config('sensor'));
+    // Data ilustrasi untuk pratinjau grafik pada hero (skala ratusan ppm MQ-135)
+    const data=[152,178,165,218,204,236,215,258,224,195,242];
+    const limit=Number(sensorConfig.threshold_waspada);
+    const mn=Math.min(...data,limit)*.9, mx=Math.max(...data,limit)*1.05;
     const n=data.length;
     function xp(i){ return (i/(n-1))*W; }
     function yp(v){ return H - ((v-mn)/(mx-mn))*H*.85 - H*.05; }
@@ -1279,8 +1285,8 @@ window.addEventListener('scroll',()=>{
     // dots
     data.forEach((v,i)=>{
         ctx.beginPath(); ctx.arc(xp(i),yp(v),3,0,Math.PI*2);
-        ctx.fillStyle=v>=limit?'#FFD740':'#42A5F5';
-        ctx.shadowColor=v>=limit?'#FFD740':'#42A5F5';
+        ctx.fillStyle=v>limit?'#FFD740':'#42A5F5';
+        ctx.shadowColor=v>limit?'#FFD740':'#42A5F5';
         ctx.shadowBlur=6; ctx.fill(); ctx.shadowBlur=0;
     });
 })();

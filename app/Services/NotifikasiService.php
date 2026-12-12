@@ -13,7 +13,7 @@ class NotifikasiService
     public static function buildContent(float $nh3, float $suhu, float $kelembaban, string $status): array
     {
         $detail = sprintf(
-            'NH3: %s ppm · Suhu: %s°c · Kelembaban: %s%%',
+            'Gas: %s ppm · Suhu: %s°C · Kelembaban: %s%%',
             rtrim(rtrim(number_format($nh3, 2, '.', ''), '0'), '.'),
             rtrim(rtrim(number_format($suhu, 1, '.', ''), '0'), '.'),
             rtrim(rtrim(number_format($kelembaban, 1, '.', ''), '0'), '.'),
@@ -21,13 +21,13 @@ class NotifikasiService
 
         return match ($status) {
             'danger' => [
-                'judul' => 'BAHAYA KRITIS',
-                'pesan' => "Kadar amonia melampaui batas aman! {$detail}",
+                'judul' => 'PERINGATAN BERBAHAYA',
+                'pesan' => "Kadar gas melampaui batas aman! {$detail}",
                 'kategori' => 'bahaya',
             ],
             'warning' => [
                 'judul' => 'PERINGATAN WASPADA',
-                'pesan' => "Peningkatan kadar amonia pada ruang penyimpanan. {$detail}",
+                'pesan' => "Peningkatan kadar gas pada ruang penyimpanan. {$detail}",
                 'kategori' => 'waspada',
             ],
             default => [

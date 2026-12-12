@@ -6,6 +6,7 @@ use App\Services\NotifikasiService;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use PhpMqtt\Client\ConnectionSettings;
 use PhpMqtt\Client\MqttClient;
 
@@ -45,73 +46,8 @@ class MqttSubscriber extends Command
             $this->info('Berhasil connect ke HiveMQ.');
             $this->info('Menunggu data sensor...');
 
-            $mqtt->subscribe($topic, function (string $topic, string $message) {
-                if (Cache::get('sensor_status', 'inactive') !== 'active') {
-                    $this->warn('Data masuk diabaikan karena status sensor NONAKTIF.');
-
-                    return;
-                }
-
-                $this->line('');
-                $this->info('Data masuk dari topic: '.$topic);
-                $this->line('Payload: '.$message);
-
-                $data = json_decode($message, true);
-
-                if (! $data) {
-                    $this->error('Payload bukan JSON valid.');
-
-                    return;
-                }
-
-                $nh3 = $data['nh3'] ?? null;
-                $suhu = $data['suhu'] ?? null;
-                $kelembaban = $data['kelembaban'] ?? null;
-                $status = $data['status'] ?? 'normal';
-
-                if ($nh3 === null || $suhu === null || $kelembaban === null) {
-                    $this->error('Data tidak lengkap. Wajib ada nh3, suhu, kelembaban.');
-
-                    return;
-                }
-
-                $status = strtolower($status);
-
-                if ($status === 'aman') {
-                    $status = 'normal';
-                } elseif ($status === 'waspada') {
-                    $status = 'warning';
-                } elseif ($status === 'bahaya') {
-                    $status = 'danger';
-                }
-
-                if (! in_array($status, ['normal', 'warning', 'danger'])) {
-                    $status = 'normal';
-                }
-
-                $sensorId = DB::table('sensor')->insertGetId([
-                    'tanggal_waktu' => now(),
-                    'nh3_ppm' => $nh3,
-                    'suhu_c' => $suhu,
-                    'kelembaban' => $kelembaban,
-                    'status' => $status,
-                    'created_at' => now(),
-                    'updated_at' => now(),
-                ]);
-
-                NotifikasiService::createFromSensor(
-                    $sensorId,
-                    (float) $nh3,
-                    (float) $suhu,
-                    (float) $kelembaban,
-                    $status
-                );
-
-                // Auto reset status to inactive for single-scan behavior
-                Cache::forever('sensor_status', 'inactive');
-
-                $this->info('Data berhasil disimpan ke database sensor.');
-                $this->info('Notifikasi berhasil dibuat.');
+            $mqtt->subscribe($topic, function (string $topic, string $message): void {
+                $this->processMessage($message, $topic);
             }, 0);
 
             $mqtt->loop(true);
@@ -121,5 +57,170 @@ class MqttSubscriber extends Command
         }
 
         return Command::SUCCESS;
+    }
+
+    /**
+     * Memproses payload JSON sensor dari MQTT (live sementara maupun hasil akhir).
+     */
+    public function processMessage(string $message, ?string $topic = null): bool
+    {
+        if (Cache::get('sensor_status', 'inactive') !== 'active') {
+            $this->consoleWarn('Data masuk diabaikan karena status sensor NONAKTIF.');
+
+            return false;
+        }
+
+        if ($topic !== null) {
+            $this->consoleInfo('Data masuk dari topic: '.$topic);
+        }
+
+        $data = json_decode($message, true);
+
+        if (! is_array($data)) {
+            Log::warning('Pesan MQTT ditolak: payload bukan JSON valid.', [
+                'payload' => $message,
+            ]);
+            $this->consoleError('Payload bukan JSON valid.');
+
+            return false;
+        }
+
+        if (! $this->isValidNumeric($data['nh3'] ?? null)
+            || ! $this->isValidNumeric($data['suhu'] ?? null)
+            || ! $this->isValidNumeric($data['kelembaban'] ?? null)
+        ) {
+            Log::warning('Pesan MQTT ditolak: nilai nh3, suhu, atau kelembaban tidak numerik.', [
+                'payload' => $data,
+            ]);
+            $this->consoleError('Data tidak valid. Wajib memiliki nh3, suhu, dan kelembaban numerik.');
+
+            return false;
+        }
+
+        $status = $this->normalizeStatus($data['status'] ?? null);
+
+        if ($status === null) {
+            Log::warning('Pesan MQTT ditolak: status tidak ada atau tidak dikenali.', [
+                'payload' => $data,
+            ]);
+            $this->consoleError('Status tidak valid atau tidak dikenali.');
+
+            return false;
+        }
+
+        $nh3 = (float) $data['nh3'];
+        $suhu = (float) $data['suhu'];
+        $kelembaban = (float) $data['kelembaban'];
+        $isScanFinished = filter_var($data['is_scan_finished'] ?? false, FILTER_VALIDATE_BOOLEAN);
+
+        if (! $isScanFinished) {
+            Cache::put('sensor_live', [
+                'scanning' => true,
+                'nh3' => $nh3,
+                'temp' => $suhu,
+                'hum' => $kelembaban,
+                'status' => $status,
+                'is_scan_finished' => false,
+                'received_at' => now()->toIso8601String(),
+            ], 30);
+
+            $this->consoleInfo('Data live disimpan ke cache.');
+
+            return true;
+        }
+
+        $expectedStatus = $this->expectedStatusForGas($nh3);
+
+        if ($status !== $expectedStatus) {
+            Log::notice('Status firmware tidak cocok dengan threshold config.', [
+                'nh3' => $nh3,
+                'firmware_status' => $status,
+                'expected_status' => $expectedStatus,
+            ]);
+        }
+
+        $sensorId = DB::table('sensor')->insertGetId([
+            'tanggal_waktu' => now(),
+            'nh3_ppm' => $nh3,
+            'suhu_c' => $suhu,
+            'kelembaban' => $kelembaban,
+            'status' => $status,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        if (in_array($status, ['warning', 'danger'], true)) {
+            NotifikasiService::createFromSensor(
+                $sensorId,
+                $nh3,
+                $suhu,
+                $kelembaban,
+                $status
+            );
+        }
+
+        Cache::forget('sensor_live');
+        Cache::forget('sensor_scan_started_at');
+        Cache::forever('sensor_status', 'inactive');
+
+        $this->consoleInfo('Data hasil akhir berhasil disimpan ke database sensor.');
+
+        return true;
+    }
+
+    private function isValidNumeric(mixed $value): bool
+    {
+        return is_numeric($value) && is_finite((float) $value);
+    }
+
+    private function normalizeStatus(mixed $rawStatus): ?string
+    {
+        if (! is_string($rawStatus)) {
+            return null;
+        }
+
+        return match (strtolower(trim($rawStatus))) {
+            'aman' => 'normal',
+            'waspada' => 'warning',
+            'bahaya', 'berbahaya' => 'danger',
+            default => null,
+        };
+    }
+
+    private function expectedStatusForGas(float $nh3): string
+    {
+        $waspada = (float) config('sensor.threshold_waspada', 210);
+        $bahaya = (float) config('sensor.threshold_bahaya', 300);
+
+        if ($nh3 >= $bahaya) {
+            return 'danger';
+        }
+
+        if ($nh3 > $waspada) {
+            return 'warning';
+        }
+
+        return 'normal';
+    }
+
+    private function consoleInfo(string $message): void
+    {
+        if ($this->output !== null) {
+            $this->info($message);
+        }
+    }
+
+    private function consoleWarn(string $message): void
+    {
+        if ($this->output !== null) {
+            $this->warn($message);
+        }
+    }
+
+    private function consoleError(string $message): void
+    {
+        if ($this->output !== null) {
+            $this->error($message);
+        }
     }
 }
