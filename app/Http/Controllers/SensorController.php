@@ -13,21 +13,38 @@ use PhpMqtt\Client\MqttClient;
 
 class SensorController extends Controller
 {
+    private const SCAN_TIMEOUT_SECONDS = 25;
+
     /**
      * Get the current sensor status from cache.
      */
     public function getStatus(Request $request): JsonResponse
     {
         $scanId = $request->validate(['scan_id' => ['sometimes', 'required', 'uuid']])['scan_id'] ?? null;
+        $timedOut = $this->expireStaleScan();
         $status = Cache::get('sensor_status', 'inactive');
+        $startedAt = Cache::get('sensor_scan_started_at');
 
         if ($scanId !== null) {
             $isPending = $status === 'active' && Cache::get('sensor_scan_id') === $scanId;
             $sensorId = Cache::get('sensor_scan_result:'.$scanId);
 
-            return response()->json([
+            $response = [
                 'status' => $sensorId === null && $isPending ? 'active' : 'inactive',
                 'sensor_id' => $sensorId,
+            ];
+
+            if ($timedOut && $sensorId === null) {
+                $response['timed_out'] = true;
+            }
+
+            return response()->json($response);
+        }
+
+        if ($timedOut) {
+            return response()->json([
+                'status' => 'inactive',
+                'timed_out' => true,
             ]);
         }
 
@@ -35,6 +52,27 @@ class SensorController extends Controller
             'status' => $status,
             'started_at' => $status === 'active' ? $startedAt : null,
         ]);
+    }
+
+    /**
+     * Firmware tidak mengirim hasil akhir saat Error Sensor atau koneksi putus.
+     * Pemindaian aktif tanpa hasil akhir setelah batas waktu dianggap gagal.
+     */
+    private function expireStaleScan(): bool
+    {
+        $startedAt = Cache::get('sensor_scan_started_at');
+
+        if (Cache::get('sensor_status') !== 'active' || $startedAt === null) {
+            return false;
+        }
+
+        if (Carbon::parse($startedAt)->addSeconds(self::SCAN_TIMEOUT_SECONDS)->greaterThan(now())) {
+            return false;
+        }
+
+        Cache::lock('sensor_scan_lock', 30)->block(5, fn () => $this->clearScan());
+
+        return true;
     }
 
     /**
@@ -50,55 +88,43 @@ class SensorController extends Controller
         $command = $status === 'active' ? 'START' : 'STOP';
         $topic = 'spoilytics/sensor/control';
 
-        $clientId = 'spoilytics-laravel-pub-'.uniqid();
-
         try {
-            $mqtt = new MqttClient($server, $port, $clientId);
+            $this->expireStaleScan();
 
-            $connectionSettings = (new ConnectionSettings)
-                ->setUsername($username)
-                ->setPassword($password)
-                ->setUseTls(true)
-                ->setTlsSelfSignedAllowed(true)
-                ->setTlsVerifyPeer(false) // 🌟 1. BYPASS VALIDASI SSL: Mengatasi error interupsi/koneksi gagal di OS Windows/XAMPP
-                ->setKeepAliveInterval(60);
+            $scanId = Cache::lock('sensor_scan_lock', 30)->block(5, function () use ($topic, $command, $status) {
+                if ($status === 'inactive') {
+                    $this->publishMqttCommand($topic, $command);
+                    $this->clearScan();
 
-            $mqtt->connect($connectionSettings, true);
-            try {
-                $scanId = Cache::lock('sensor_scan_lock', 30)->block(5, function () use ($mqtt, $topic, $command, $status) {
-                    if ($status === 'inactive') {
-                        $mqtt->publish($topic, $command, 0);
-                        $this->clearScan();
+                    return null;
+                }
 
-                        return null;
-                    }
+                if (Cache::get('sensor_status') === 'active') {
+                    throw new \RuntimeException('Pemindaian lain sedang berlangsung.');
+                }
 
-                    if (Cache::get('sensor_status') === 'active') {
-                        throw new \RuntimeException('Pemindaian lain sedang berlangsung.');
-                    }
+                $scanId = (string) Str::uuid();
+                Cache::forever('sensor_scan_id', $scanId);
+                Cache::forever('sensor_status', 'active');
+                Cache::forever('sensor_scan_started_at', now()->toIso8601String());
+                Cache::forget('sensor_live');
 
-                    $scanId = (string) Str::uuid();
-                    Cache::forever('sensor_scan_id', $scanId);
-                    Cache::forever('sensor_status', 'active');
+                try {
+                    $this->publishMqttCommand($topic, $command);
+                } catch (\Exception $e) {
+                    $this->clearScan();
 
-                    try {
-                        $mqtt->publish($topic, $command, 0);
-                    } catch (\Exception $e) {
-                        $this->clearScan();
+                    throw $e;
+                }
 
-                        throw $e;
-                    }
-
-                    return $scanId;
-                });
-            } finally {
-                $mqtt->disconnect();
-            }
+                return $scanId;
+            });
 
             return response()->json([
                 'success' => true,
                 'status' => $status,
                 'scan_id' => $scanId,
+                'started_at' => $scanId !== null ? Cache::get('sensor_scan_started_at') : null,
                 'message' => "Sensor monitoring {$status} and command {$command} published.",
             ]);
         } catch (\Exception $e) {
@@ -238,5 +264,7 @@ class SensorController extends Controller
     {
         Cache::forever('sensor_status', 'inactive');
         Cache::forget('sensor_scan_id');
+        Cache::forget('sensor_scan_started_at');
+        Cache::forget('sensor_live');
     }
 }
