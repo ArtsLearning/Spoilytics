@@ -1,9 +1,27 @@
 <?php
 
 use App\Models\User;
+use App\Services\SensorRecommendation;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+
+/**
+ * @param  list<string>  $actions
+ * @return array<string, array{catatan: string, suhu_c?: float}>
+ */
+function followUpResults(array $actions): array
+{
+    $results = [];
+    foreach ($actions as $action) {
+        $results[$action] = ['catatan' => 'Hasil tindakan dicatat petugas untuk pengujian.'];
+        if ($action === 'ukur_suhu_pangan') {
+            $results[$action]['suhu_c'] = 35.5;
+        }
+    }
+
+    return $results;
+}
 
 function insertFollowUpReading(string $status): int
 {
@@ -40,6 +58,7 @@ it('records progress and completion for the same reading with the authenticated 
     $progress = [
         'request_id' => (string) Str::uuid(),
         'tindakan' => ['pisahkan_makanan'],
+        'hasil_tindakan' => followUpResults(['pisahkan_makanan']),
         'catatan' => 'Menunggu penanggung jawab',
         'status_penanganan' => 'dalam_penanganan',
         'user_id' => $secondActor->id,
@@ -47,7 +66,8 @@ it('records progress and completion for the same reading with the authenticated 
     ];
     $completion = [
         'request_id' => (string) Str::uuid(),
-        'tindakan' => ['buang_makanan'],
+        'tindakan' => [...SensorRecommendation::forStatus('danger')['required_actions'], 'buang_makanan'],
+        'hasil_tindakan' => followUpResults([...SensorRecommendation::forStatus('danger')['required_actions'], 'buang_makanan']),
         'status_penanganan' => 'selesai',
     ];
 
@@ -73,7 +93,8 @@ it('allows precautionary disposal to be recorded even when the sensor is normal'
     $this->actingAs(User::factory()->create())
         ->postJson(route('sensor.follow-up.store', $reading), [
             'request_id' => (string) Str::uuid(),
-            'tindakan' => ['tunda_konsumsi', 'buang_makanan'],
+            'tindakan' => [...SensorRecommendation::forStatus('normal')['required_actions'], 'tunda_konsumsi', 'buang_makanan'],
+            'hasil_tindakan' => followUpResults([...SensorRecommendation::forStatus('normal')['required_actions'], 'tunda_konsumsi', 'buang_makanan']),
             'catatan' => 'Riwayat penyimpanan tidak aman meskipun sensor normal.',
             'status_penanganan' => 'selesai',
         ])->assertCreated();
@@ -86,10 +107,10 @@ it('exposes traceable guidance without treating sensor readings as a food safety
         ->getJson(route('sensor.follow-up.show', insertFollowUpReading($status)))
         ->assertOk()
         ->assertJsonPath('recommendation.rule_id', 'follow-up.'.$status)
-        ->assertJsonPath('recommendation.rule_version', '2026-12-06.1')
-        ->assertJsonCount(5, 'recommendation.references')
-        ->assertJsonPath('recommendation.references.0.id', 'WHO-2006')
-        ->assertJsonPath('recommendation.references.1.id', 'FDA-2023')
+        ->assertJsonPath('recommendation.rule_version', '2026-12-07.1')
+        ->assertJsonCount(7, 'recommendation.references')
+        ->assertJsonPath('recommendation.references.0.id', 'CATERING-2023')
+        ->assertJsonPath('recommendation.references.1.id', 'CHICKEN-2024')
         ->json('recommendation');
 
     expect($recommendation['label'])->not->toBe('Aman')
@@ -98,6 +119,72 @@ it('exposes traceable guidance without treating sensor readings as a food safety
         ->and(implode(' ', $recommendation['guidance']))->toContain('4 °C', '2 jam', '1 jam', '32,2 °C')
         ->and($recommendation['actions'])->toHaveKeys(['tunda_konsumsi', 'buang_makanan']);
 })->with(['normal', 'warning', 'danger', 'unknown']);
+
+it('requires every mandatory action for completion but allows partial progress', function (string $status, array $required) {
+    $reading = insertFollowUpReading($status);
+    $url = route('sensor.follow-up.store', $reading);
+    $this->actingAs(User::factory()->create());
+
+    $this->getJson(route('sensor.follow-up.show', $reading))
+        ->assertJsonPath('recommendation.required_actions', $required);
+
+    foreach ($required as $missing) {
+        $this->postJson($url, [
+            'request_id' => (string) Str::uuid(),
+            'tindakan' => array_values(array_diff($required, [$missing])),
+            'status_penanganan' => 'selesai',
+        ])->assertUnprocessable()->assertJsonValidationErrors('tindakan');
+    }
+
+    $this->assertDatabaseCount('tindak_lanjut_sensor', 0);
+    $this->postJson($url, [
+        'request_id' => (string) Str::uuid(),
+        'tindakan' => [$required[0]],
+        'hasil_tindakan' => followUpResults([$required[0]]),
+        'status_penanganan' => 'dalam_penanganan',
+    ])->assertCreated()->assertJsonPath('history.0.action_codes', [$required[0]]);
+
+    $this->postJson($url, [
+        'request_id' => (string) Str::uuid(),
+        'tindakan' => $required,
+        'hasil_tindakan' => followUpResults($required),
+        'status_penanganan' => 'selesai',
+    ])->assertCreated()->assertJsonPath('status_penanganan', 'selesai');
+})->with([
+    ['normal', ['periksa_makanan', 'periksa_penyimpanan', 'ukur_suhu_pangan', 'lanjutkan_pemantauan']],
+    ['warning', ['tunda_konsumsi', 'pisahkan_makanan', 'periksa_makanan', 'periksa_penyimpanan', 'ukur_suhu_pangan', 'hubungi_penanggung_jawab']],
+    ['danger', ['tunda_konsumsi', 'pisahkan_makanan', 'hubungi_penanggung_jawab', 'periksa_makanan', 'periksa_penyimpanan', 'ukur_suhu_pangan']],
+    ['unknown', ['tunda_konsumsi', 'periksa_sensor', 'periksa_makanan', 'periksa_penyimpanan', 'ukur_suhu_pangan', 'hubungi_penanggung_jawab']],
+]);
+
+it('requires action results and a measured temperature without changing the detection status', function () {
+    $reading = insertFollowUpReading('warning');
+    $url = route('sensor.follow-up.store', $reading);
+    $this->actingAs(User::factory()->create());
+    $payload = [
+        'request_id' => (string) Str::uuid(),
+        'tindakan' => ['ukur_suhu_pangan'],
+        'status_penanganan' => 'dalam_penanganan',
+    ];
+    $this->postJson($url, $payload)->assertUnprocessable()
+        ->assertJsonValidationErrors('hasil_tindakan.ukur_suhu_pangan.catatan');
+    $this->postJson($url, [...$payload, 'hasil_tindakan' => ['ukur_suhu_pangan' => ['catatan' => 'Diukur dengan probe.']]])
+        ->assertUnprocessable()->assertJsonValidationErrors('hasil_tindakan.ukur_suhu_pangan.suhu_c');
+    $this->postJson($url, [...$payload, 'hasil_tindakan' => followUpResults(['ukur_suhu_pangan'])])
+        ->assertCreated()->assertJsonPath('history.0.hasil_tindakan.ukur_suhu_pangan.suhu_c', 35.5);
+
+    $required = SensorRecommendation::forStatus('warning')['required_actions'];
+    $this->postJson($url, [
+        'request_id' => (string) Str::uuid(),
+        'tindakan' => $required,
+        'hasil_tindakan' => followUpResults($required),
+        'status_penanganan' => 'selesai',
+    ])->assertCreated();
+    $this->assertDatabaseHas('sensor', ['id' => $reading, 'status' => 'warning', 'nh3_ppm' => 4.22]);
+    $newReading = insertFollowUpReading('danger');
+    $this->getJson(route('sensor.latest', ['id' => $newReading]))->assertJsonPath('data.status', 'danger');
+    $this->assertDatabaseHas('sensor', ['id' => $reading, 'status' => 'warning']);
+});
 
 it('holds unknown statuses for assessment rather than falling back to normal', function () {
     $this->actingAs(User::factory()->create())
@@ -134,6 +221,7 @@ it('renders the follow-up dialog and current handling status in the dashboard', 
     $this->postJson(route('sensor.follow-up.store', $reading), [
         'request_id' => (string) Str::uuid(),
         'tindakan' => ['periksa_makanan'],
+        'hasil_tindakan' => followUpResults(['periksa_makanan']),
         'status_penanganan' => 'dalam_penanganan',
     ])->assertCreated();
 

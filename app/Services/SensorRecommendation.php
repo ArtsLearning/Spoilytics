@@ -18,6 +18,18 @@ class SensorRecommendation
 
     private const REFERENCES = [
         [
+            'id' => 'CATERING-2023',
+            'title' => 'Food Safety Controls during Bulk Food Preparation—An Observational Analysis (2023)',
+            'url' => 'https://pmc.ncbi.nlm.nih.gov/articles/PMC10297087/',
+            'scope' => 'Mendukung pengendalian suhu makanan matang, pemisahan mentah–siap santap, dan pencatatan. Tidak memvalidasi ambang gas atau kategori status MQ135.',
+        ],
+        [
+            'id' => 'CHICKEN-2024',
+            'title' => 'A Microbiological and Sensory Evaluation of Modified Atmosphere-Packed (MAP) Chicken at Use-By Date and Beyond (2024)',
+            'url' => 'https://pmc.ncbi.nlm.nih.gov/articles/PMC11241083/',
+            'scope' => 'Ayam disimpan mentah dan dinilai secara sensoris setelah dimasak. Mendukung pentingnya riwayat waktu–suhu dan keterbatasan penilaian sensoris; bukan validasi tray matang.',
+        ],
+        [
             'id' => 'WHO-2006',
             'title' => 'WHO — Five keys to safer food manual (2006)',
             'url' => 'https://www.who.int/publications/i/item/9789241594639',
@@ -61,7 +73,7 @@ class SensorRecommendation
 
     /**
      * @return array{
-     *     label: string, tone: string, headline: string, steps: list<string>, actions: array<string, string>,
+     *     label: string, tone: string, headline: string, steps: list<string>, actions: array<string, string>, required_actions: list<string>,
      *     rule_id: string, rule_version: string, rationale: string, limitations: string, completion_notice: string,
      *     guidance: list<string>, references: list<array{id: string, title: string, url: string, scope: string}>
      * }
@@ -108,17 +120,27 @@ class SensorRecommendation
             ],
         };
 
+        $requiredActions = match ($normalizedStatus) {
+            'normal' => ['periksa_makanan', 'periksa_penyimpanan', 'ukur_suhu_pangan', 'lanjutkan_pemantauan'],
+            'warning' => ['tunda_konsumsi', 'pisahkan_makanan', 'periksa_makanan', 'periksa_penyimpanan', 'ukur_suhu_pangan', 'hubungi_penanggung_jawab'],
+            'danger' => ['tunda_konsumsi', 'pisahkan_makanan', 'hubungi_penanggung_jawab', 'periksa_makanan', 'periksa_penyimpanan', 'ukur_suhu_pangan'],
+            default => ['tunda_konsumsi', 'periksa_sensor', 'periksa_makanan', 'periksa_penyimpanan', 'ukur_suhu_pangan', 'hubungi_penanggung_jawab'],
+        };
+
+        $actions = array_values(array_unique([...$requiredActions, ...$actions]));
+
         return [
+            'required_actions' => $requiredActions,
             'label' => $label,
             'tone' => $tone,
             'headline' => $headline,
             'steps' => $steps,
             'actions' => array_intersect_key(self::ACTIONS, array_flip($actions)),
             'rule_id' => 'follow-up.'.$normalizedStatus,
-            'rule_version' => '2026-12-06.1',
+            'rule_version' => '2026-12-07.1',
             'rationale' => 'Aturan IF–THEN aplikasi memilih langkah kehati-hatian dari status perangkat yang tersimpan. MAVANI-2024 memberi preseden inferensi fuzzy berbasis aturan; DUAN-2023 dan ELMOUGY-2023 mendukung alur pemantauan, tindakan korektif, verifikasi, dan pencatatan. Aplikasi ini memakai aturan diskret, bukan fuzzy. Pedoman mendukung isi panduan; pemetaan status ke tindakan adalah rancangan aplikasi yang masih memerlukan validasi ahli.',
             'limitations' => 'NH3, suhu sensor, dan kelembapan bukan uji patogen atau jaminan layak konsumsi. Suhu sensor belum tentu suhu inti pangan. Jenis pangan dan lama penyimpanan belum dicatat oleh sistem, sehingga batas waktu–suhu tidak dievaluasi otomatis. Ambang NH3 perangkat bukan standar WHO/FDA yang telah divalidasi.',
-            'completion_notice' => 'Centang hanya tindakan yang sudah dilakukan. Status selesai berarti pencatatan tindak lanjut ditutup, bukan sertifikasi pangan aman atau izin penyajian.',
+            'completion_notice' => 'Catat hasil setiap tindakan pada tray makanan matang yang diperiksa. Penyelesaian tidak mengubah status deteksi awal dan bukan sertifikasi pangan aman. Deteksi ulang menghasilkan pembacaan baru; hasilnya dapat tetap waspada atau bahaya.',
             'guidance' => [
                 'Panduan berlaku juga saat sensor normal: jangan gunakan tampilan, bau, atau rasa sebagai bukti keamanan. Jangan mencicipi pangan yang diragukan; bila tampak rusak atau keamanannya diragukan, jangan dikonsumsi dan buang sesuai SOP. [FDA-2023]',
                 'Untuk pangan yang memerlukan pendinginan, termasuk sisa makanan: simpan kulkas pada 4 °C atau lebih rendah dan periksa dengan termometer kulkas. Ini bukan ambang suhu sensor untuk semua jenis pangan. [FDA-2023]',
