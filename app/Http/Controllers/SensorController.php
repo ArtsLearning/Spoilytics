@@ -13,6 +13,8 @@ use PhpMqtt\Client\MqttClient;
 
 class SensorController extends Controller
 {
+    private const SCAN_TIMEOUT_SECONDS = 25;
+
     /**
      * Get the current sensor status from cache.
      */
@@ -20,6 +22,28 @@ class SensorController extends Controller
     {
         $scanId = $request->validate(['scan_id' => ['sometimes', 'required', 'uuid']])['scan_id'] ?? null;
         $status = Cache::get('sensor_status', 'inactive');
+        $startedAt = Cache::get('sensor_scan_started_at');
+
+        if ($status === 'active' && $startedAt !== null) {
+            $started = Carbon::parse($startedAt);
+
+            if ($started->copy()->addSeconds(self::SCAN_TIMEOUT_SECONDS)->lessThanOrEqualTo(now())) {
+                Cache::lock('sensor_scan_lock', 30)->block(5, fn () => $this->clearScan());
+
+                if ($scanId !== null) {
+                    return response()->json([
+                        'status' => 'inactive',
+                        'sensor_id' => Cache::get('sensor_scan_result:'.$scanId),
+                        'timed_out' => true,
+                    ]);
+                }
+
+                return response()->json([
+                    'status' => 'inactive',
+                    'timed_out' => true,
+                ]);
+            }
+        }
 
         if ($scanId !== null) {
             $isPending = $status === 'active' && Cache::get('sensor_scan_id') === $scanId;
@@ -50,59 +74,54 @@ class SensorController extends Controller
         $command = $status === 'active' ? 'START' : 'STOP';
         $topic = 'spoilytics/sensor/control';
 
-        $clientId = 'spoilytics-laravel-pub-'.uniqid();
-
         try {
-            $mqtt = new MqttClient($server, $port, $clientId);
+            [$scanId, $startedAt] = Cache::lock('sensor_scan_lock', 30)->block(5, function () use ($topic, $command, $status): array {
+                if ($status === 'inactive') {
+                    $this->publishMqttCommand($topic, $command);
+                    $this->clearScan();
 
-            $connectionSettings = (new ConnectionSettings)
-                ->setUsername($username)
-                ->setPassword($password)
-                ->setUseTls(true)
-                ->setTlsSelfSignedAllowed(true)
-                ->setTlsVerifyPeer(false) // 🌟 1. BYPASS VALIDASI SSL: Mengatasi error interupsi/koneksi gagal di OS Windows/XAMPP
-                ->setKeepAliveInterval(60);
+                    return [null, null];
+                }
 
-            $mqtt->connect($connectionSettings, true);
-            try {
-                $scanId = Cache::lock('sensor_scan_lock', 30)->block(5, function () use ($mqtt, $topic, $command, $status) {
-                    if ($status === 'inactive') {
-                        $mqtt->publish($topic, $command, 0);
-                        $this->clearScan();
+                if (Cache::get('sensor_status') === 'active') {
+                    $existingStartedAt = Cache::get('sensor_scan_started_at');
+                    $hasTimedOut = $existingStartedAt !== null
+                        && Carbon::parse($existingStartedAt)->addSeconds(self::SCAN_TIMEOUT_SECONDS)->lessThanOrEqualTo(now());
 
-                        return null;
-                    }
-
-                    if (Cache::get('sensor_status') === 'active') {
+                    if (! $hasTimedOut) {
                         throw new \RuntimeException('Pemindaian lain sedang berlangsung.');
                     }
 
-                    $scanId = (string) Str::uuid();
-                    Cache::forever('sensor_scan_id', $scanId);
-                    Cache::forever('sensor_status', 'active');
+                    $this->clearScan();
+                }
 
-                    try {
-                        $mqtt->publish($topic, $command, 0);
-                    } catch (\Exception $e) {
-                        $this->clearScan();
+                $scanId = (string) Str::uuid();
+                $startedAt = now()->toIso8601String();
 
-                        throw $e;
-                    }
+                Cache::forever('sensor_scan_id', $scanId);
+                Cache::forever('sensor_scan_started_at', $startedAt);
+                Cache::forever('sensor_status', 'active');
+                Cache::forget('sensor_live');
 
-                    return $scanId;
-                });
-            } finally {
-                $mqtt->disconnect();
-            }
+                try {
+                    $this->publishMqttCommand($topic, $command);
+                } catch (\Exception $e) {
+                    $this->clearScan();
+
+                    throw $e;
+                }
+
+                return [$scanId, $startedAt];
+            });
 
             return response()->json([
                 'success' => true,
                 'status' => $status,
                 'scan_id' => $scanId,
+                'started_at' => $startedAt,
                 'message' => "Sensor monitoring {$status} and command {$command} published.",
             ]);
         } catch (\Exception $e) {
-            // 🌟 2. CEGAH STUCK: Mengembalikan HTTP 200 dengan bendera success: false agar browser menangkap pesan error dan membuka kunci tombol
             return response()->json([
                 'success' => false,
                 'message' => 'Gagal mempublikasikan ke MQTT: '.$e->getMessage(),
@@ -115,10 +134,10 @@ class SensorController extends Controller
      */
     protected function publishMqttCommand(string $topic, string $command): void
     {
-        $server = env('MQTT_HOST');
-        $port = (int) env('env_tidak_terbaca_jika_langsung_ditulis_manual', env('MQTT_PORT', 8883));
-        $username = env('MQTT_USERNAME');
-        $password = env('MQTT_PASSWORD');
+        $server = (string) config('mqtt-client.connections.default.host');
+        $port = (int) config('mqtt-client.connections.default.port', 8883);
+        $username = config('mqtt-client.connections.default.connection_settings.auth.username');
+        $password = config('mqtt-client.connections.default.connection_settings.auth.password');
         $clientId = 'spoilytics-laravel-pub-'.uniqid();
 
         $mqtt = new MqttClient($server, $port, $clientId);
@@ -128,12 +147,16 @@ class SensorController extends Controller
             ->setPassword($password)
             ->setUseTls(true)
             ->setTlsSelfSignedAllowed(true)
-            ->setTlsVerifyPeer(false) // 🌟 1. BYPASS VALIDASI SSL: Mengatasi error interupsi/koneksi gagal di OS Windows/XAMPP
+            ->setTlsVerifyPeer(false)
             ->setKeepAliveInterval(60);
 
         $mqtt->connect($connectionSettings, true);
-        $mqtt->publish($topic, $command, 0);
-        $mqtt->disconnect();
+
+        try {
+            $mqtt->publish($topic, $command, 0);
+        } finally {
+            $mqtt->disconnect();
+        }
     }
 
     /**
@@ -238,5 +261,7 @@ class SensorController extends Controller
     {
         Cache::forever('sensor_status', 'inactive');
         Cache::forget('sensor_scan_id');
+        Cache::forget('sensor_scan_started_at');
+        Cache::forget('sensor_live');
     }
 }

@@ -66,7 +66,7 @@ class SensorRecommendation
         return match (is_string($status) ? strtolower(trim($status)) : '') {
             'normal', 'aman' => 'normal',
             'warning', 'waspada' => 'warning',
-            'danger', 'bahaya' => 'danger',
+            'danger', 'bahaya', 'berbahaya' => 'danger',
             default => 'unknown',
         };
     }

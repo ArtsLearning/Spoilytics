@@ -1,5 +1,7 @@
 <?php
 
+use App\Console\Commands\MqttSubscriber;
+use App\Http\Controllers\SensorController;
 use App\Models\User;
 use App\Services\SensorRecommendation;
 use Illuminate\Support\Facades\Cache;
@@ -255,4 +257,69 @@ it('resolves the completed scan by its reading id and does not reuse readings on
     $this->getJson(route('sensor.status', ['scan_id' => $cancelledId]))->assertExactJson([
         'status' => 'inactive', 'sensor_id' => null,
     ]);
+});
+
+it('completes an end-to-end live scan and links the scan_id to notifications and follow-up recommendations', function () {
+    $user = User::factory()->create();
+
+    $this->partialMock(SensorController::class, function ($mock) {
+        $mock->shouldAllowMockingProtectedMethods()
+            ->shouldReceive('publishMqttCommand')
+            ->once()
+            ->with('spoilytics/sensor/control', 'START');
+    });
+
+    $toggle = $this->actingAs($user)
+        ->postJson(route('sensor.toggle'), ['status' => 'active'])
+        ->assertSuccessful()
+        ->assertJson(['success' => true, 'status' => 'active'])
+        ->json();
+
+    expect($toggle['scan_id'])->toBeUuid()
+        ->and($toggle['started_at'])->not->toBeEmpty();
+
+    $subscriber = new MqttSubscriber;
+
+    expect($subscriber->processMessage(json_encode([
+        'nh3' => 240,
+        'suhu' => 29.5,
+        'kelembaban' => 71,
+        'status' => 'WASPADA',
+        'is_scan_finished' => false,
+    ])))->toBeTrue();
+
+    $this->getJson(route('sensor.live'))
+        ->assertSuccessful()
+        ->assertJson(['scanning' => true, 'nh3' => 240.0, 'status' => 'warning']);
+
+    $this->getJson(route('sensor.status', ['scan_id' => $toggle['scan_id']]))
+        ->assertExactJson(['status' => 'active', 'sensor_id' => null]);
+
+    expect($subscriber->processMessage(json_encode([
+        'nh3' => 255,
+        'suhu' => 30.0,
+        'kelembaban' => 72,
+        'status' => 'WASPADA',
+        'is_scan_finished' => true,
+    ])))->toBeTrue();
+
+    $statusResponse = $this->getJson(route('sensor.status', ['scan_id' => $toggle['scan_id']]))
+        ->assertSuccessful()
+        ->assertJsonPath('status', 'inactive')
+        ->json();
+
+    $sensorId = $statusResponse['sensor_id'];
+    expect($sensorId)->toBeInt();
+
+    $this->getJson(route('sensor.live'))
+        ->assertExactJson(['scanning' => false]);
+
+    $this->getJson(route('sensor.notifications'))
+        ->assertSuccessful()
+        ->assertJsonPath('badge_count', 1)
+        ->assertJsonPath('notifications.0.kategori', 'waspada');
+
+    $this->getJson(route('sensor.follow-up.show', $sensorId))
+        ->assertSuccessful()
+        ->assertJsonPath('recommendation.rule_id', 'follow-up.warning');
 });

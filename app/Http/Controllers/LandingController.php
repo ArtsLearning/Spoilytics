@@ -2,7 +2,7 @@
 
 namespace App\Http\Controllers;
 
-use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 class LandingController extends Controller
 {
@@ -16,7 +16,7 @@ class LandingController extends Controller
             return redirect()->route('dashboard');
         }
 
-        $latestSensor = \Illuminate\Support\Facades\DB::table('sensor')
+        $latestSensor = DB::table('sensor')
             ->orderBy('tanggal_waktu', 'desc')
             ->first();
 

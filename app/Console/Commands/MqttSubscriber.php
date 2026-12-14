@@ -17,13 +17,13 @@ class MqttSubscriber extends Command
 
     protected $description = 'Subscribe data sensor dari HiveMQ lalu simpan ke database';
 
-    public function handle()
+    public function handle(): int
     {
-        $server = env('MQTT_HOST');
-        $port = (int) env('MQTT_PORT', 8883);
-        $username = env('MQTT_USERNAME');
-        $password = env('MQTT_PASSWORD');
-        $topic = env('MQTT_TOPIC', 'spoilytics/sensor/data');
+        $server = (string) config('mqtt-client.connections.default.host');
+        $port = (int) config('mqtt-client.connections.default.port', 8883);
+        $username = config('mqtt-client.connections.default.connection_settings.auth.username');
+        $password = config('mqtt-client.connections.default.connection_settings.auth.password');
+        $topic = (string) config('mqtt-client.connections.default.topic', 'spoilytics/sensor/data');
 
         $clientId = 'spoilytics-laravel-'.uniqid();
 
@@ -47,10 +47,27 @@ class MqttSubscriber extends Command
             $this->info('Berhasil connect ke HiveMQ.');
             $this->info('Menunggu data sensor...');
 
-            $mqtt->subscribe($topic, function (string $topic, string $message) {
-                $scanId = Cache::get('sensor_scan_id');
-                if (Cache::get('sensor_status', 'inactive') !== 'active') {
-                    $this->warn('Data masuk diabaikan karena status sensor NONAKTIF.');
+            $mqtt->subscribe($topic, function (string $topic, string $message): void {
+                $this->processMessage($message, $topic);
+            }, 0);
+
+            $mqtt->loop(true);
+        } catch (\Exception $e) {
+            $this->error('Gagal connect/subscriber MQTT: '.$e->getMessage());
+        }
+
+        return Command::SUCCESS;
+    }
+
+    /**
+     * Memproses payload JSON sensor dari MQTT (live sementara maupun hasil akhir).
+     */
+    public function processMessage(string $message, ?string $topic = null): bool
+    {
+        $scanId = Cache::get('sensor_scan_id');
+
+        if (Cache::get('sensor_status', 'inactive') !== 'active') {
+            $this->consoleWarn('Data masuk diabaikan karena status sensor NONAKTIF.');
 
             return false;
         }
@@ -70,59 +87,139 @@ class MqttSubscriber extends Command
             return false;
         }
 
-                $nh3 = $data['nh3'] ?? null;
-                $suhu = $data['suhu'] ?? null;
-                $kelembaban = $data['kelembaban'] ?? null;
-                $status = SensorRecommendation::normalizeStatus($data['status'] ?? null);
+        if (! $this->isValidNumeric($data['nh3'] ?? null)
+            || ! $this->isValidNumeric($data['suhu'] ?? null)
+            || ! $this->isValidNumeric($data['kelembaban'] ?? null)
+        ) {
+            Log::warning('Pesan MQTT ditolak: nilai nh3, suhu, atau kelembaban tidak numerik.', [
+                'payload' => $data,
+            ]);
+            $this->consoleError('Data tidak valid. Wajib memiliki nh3, suhu, dan kelembaban numerik.');
 
-                if ($nh3 === null || $suhu === null || $kelembaban === null) {
-                    $this->error('Data tidak lengkap. Wajib ada nh3, suhu, kelembaban.');
+            return false;
+        }
 
-                    return;
+        $status = SensorRecommendation::normalizeStatus($data['status'] ?? null);
+
+        if ($status === 'unknown') {
+            Log::warning('Pesan MQTT ditolak: status tidak ada atau tidak dikenali.', [
+                'payload' => $data,
+            ]);
+            $this->consoleError('Status tidak valid atau tidak dikenali.');
+
+            return false;
+        }
+
+        $nh3 = (float) $data['nh3'];
+        $suhu = (float) $data['suhu'];
+        $kelembaban = (float) $data['kelembaban'];
+        $isScanFinished = filter_var($data['is_scan_finished'] ?? false, FILTER_VALIDATE_BOOLEAN);
+
+        if (! $isScanFinished) {
+            Cache::put('sensor_live', [
+                'scanning' => true,
+                'nh3' => $nh3,
+                'temp' => $suhu,
+                'hum' => $kelembaban,
+                'status' => $status,
+                'is_scan_finished' => false,
+                'received_at' => now()->toIso8601String(),
+            ], 30);
+
+            $this->consoleInfo('Data live disimpan ke cache.');
+
+            return true;
+        }
+
+        $expectedStatus = $this->expectedStatusForGas($nh3);
+
+        if ($status !== $expectedStatus) {
+            Log::notice('Status firmware tidak cocok dengan threshold config.', [
+                'nh3' => $nh3,
+                'firmware_status' => $status,
+                'expected_status' => $expectedStatus,
+            ]);
+        }
+
+        $saved = false;
+
+        Cache::lock('sensor_scan_lock', 30)->block(5, function () use ($scanId, $nh3, $suhu, $kelembaban, $status, &$saved): void {
+            if (Cache::get('sensor_status', 'inactive') !== 'active' || Cache::get('sensor_scan_id') !== $scanId) {
+                return;
+            }
+
+            $sensorId = DB::transaction(function () use ($nh3, $suhu, $kelembaban, $status): int {
+                $sensorId = DB::table('sensor')->insertGetId([
+                    'tanggal_waktu' => now(),
+                    'nh3_ppm' => $nh3,
+                    'suhu_c' => $suhu,
+                    'kelembaban' => $kelembaban,
+                    'status' => $status,
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ]);
+
+                if (in_array($status, ['warning', 'danger'], true)) {
+                    NotifikasiService::createFromSensor(
+                        $sensorId,
+                        $nh3,
+                        $suhu,
+                        $kelembaban,
+                        $status
+                    );
                 }
 
-                if ($status === 'unknown') {
-                    $this->error('Status sensor tidak dikenal. Menunggu pembacaan yang valid.');
+                return $sensorId;
+            });
 
-                    return;
-                }
+            if ($scanId !== null) {
+                Cache::put('sensor_scan_result:'.$scanId, $sensorId, now()->addMinutes(10));
+            }
 
-                Cache::lock('sensor_scan_lock', 30)->block(5, function () use ($scanId, $nh3, $suhu, $kelembaban, $status): void {
-                    if (Cache::get('sensor_status') !== 'active' || Cache::get('sensor_scan_id') !== $scanId) {
-                        return;
-                    }
+            Cache::forget('sensor_live');
+            Cache::forget('sensor_scan_started_at');
+            Cache::forget('sensor_scan_id');
+            Cache::forever('sensor_status', 'inactive');
 
-                    $sensorId = DB::transaction(function () use ($nh3, $suhu, $kelembaban, $status): int {
-                        $sensorId = DB::table('sensor')->insertGetId([
-                            'tanggal_waktu' => now(),
-                            'nh3_ppm' => $nh3,
-                            'suhu_c' => $suhu,
-                            'kelembaban' => $kelembaban,
-                            'status' => $status,
-                            'created_at' => now(),
-                            'updated_at' => now(),
-                        ]);
+            $saved = true;
+            $this->consoleInfo('Data hasil akhir berhasil disimpan ke database sensor.');
+        });
 
-                        NotifikasiService::createFromSensor($sensorId, (float) $nh3, (float) $suhu, (float) $kelembaban, $status);
+        return $saved;
+    }
 
-                        return $sensorId;
-                    });
+    private function isValidNumeric(mixed $value): bool
+    {
+        return is_numeric($value) && is_finite((float) $value);
+    }
 
-                    if ($scanId !== null) {
-                        Cache::put('sensor_scan_result:'.$scanId, $sensorId, now()->addMinutes(10));
-                    }
+    private function expectedStatusForGas(float $nh3): string
+    {
+        $waspada = (float) config('sensor.threshold_waspada', 210);
+        $bahaya = (float) config('sensor.threshold_bahaya', 300);
 
-                    Cache::forever('sensor_status', 'inactive');
-                    Cache::forget('sensor_scan_id');
+        if ($nh3 >= $bahaya) {
+            return 'danger';
+        }
 
-                    $this->info('Data sensor dan notifikasi berhasil disimpan.');
-                });
-            }, 0);
+        if ($nh3 > $waspada) {
+            return 'warning';
+        }
 
-            $mqtt->loop(true);
+        return 'normal';
+    }
 
-        } catch (\Exception $e) {
-            $this->error('Gagal connect/subscriber MQTT: '.$e->getMessage());
+    private function consoleInfo(string $message): void
+    {
+        if ($this->output !== null) {
+            $this->info($message);
+        }
+    }
+
+    private function consoleWarn(string $message): void
+    {
+        if ($this->output !== null) {
+            $this->warn($message);
         }
     }
 

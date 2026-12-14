@@ -36,7 +36,8 @@ return [
 
             // The host and port to which the client shall connect.
             'host' => env('MQTT_HOST'),
-            'port' => env('MQTT_PORT', 1883),
+            'port' => (int) env('MQTT_PORT', 8883),
+            'topic' => env('MQTT_TOPIC', 'spoilytics/sensor/data'),
 
             // The MQTT protocol version used for the connection.
             'protocol' => MqttClient::MQTT_3_1,
@@ -83,8 +84,8 @@ return [
 
                 // Credentials used for authentication and authorization.
                 'auth' => [
-                    'username' => env('MQTT_AUTH_USERNAME'),
-                    'password' => env('MQTT_AUTH_PASSWORD'),
+                    'username' => env('MQTT_AUTH_USERNAME', env('MQTT_USERNAME')),
+                    'password' => env('MQTT_AUTH_PASSWORD', env('MQTT_PASSWORD')),
                 ],
 
                 // Can be used to declare a last will during connection. The last will
